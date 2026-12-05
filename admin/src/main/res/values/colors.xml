@@ -1,0 +1,10 @@
+<resources>
+    <color name="m3_refresh_primary">#FF0B3D2E</color>
+    <color name="m3_refresh_primaryContainer">#FF145C45</color>
+    <color name="m3_refresh_secondary">#FF0B3D2E</color>
+    <color name="m3_refresh_secondaryContainer">#FF145C45</color>
+    <color name="m3_refresh_surface">#FFFFFFFF</color>
+    <color name="m3_refresh_surfaceContainer">#FFF5F5F5</color>
+    <color name="m3_refresh_onSurface">#FF000000</color>
+    <color name="m3_refresh_error">#FFB3261E</color>
+</resources>

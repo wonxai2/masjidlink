@@ -1,0 +1,196 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function pengurusAkun() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function masjidData(id) { return get(/databases/$(database)/documents/masjids/$(id)).data; }
+    function isAdmin(id) { return signedIn() && request.auth.uid in masjidData(id).adminUids; }
+    function isDevice(id) { return signedIn() && request.auth.uid in masjidData(id).deviceUids; }
+    function teks(v, maks) { return v is string && v.size() <= maks; }
+    function rentang(d) { return d.startAt is timestamp && d.endAt is timestamp && d.endAt > d.startAt; }
+
+    // Email akun yang sedang masuk, huruf kecil. Kosong bila akun tidak punya email.
+    function emailSaya() { return request.auth.token.get('email', '').lower(); }
+
+    // Undangan hanya berlaku untuk akun email/Google yang emailnya sudah terverifikasi.
+    function punyaUndangan(id) {
+      return pengurusAkun()
+        && request.auth.token.get('email_verified', false) == true
+        && emailSaya() != ''
+        && exists(/databases/$(database)/documents/invites/$(id + '_' + emailSaya()));
+    }
+
+    // Bergabung = hanya menambahkan UID sendiri di akhir adminUids, tidak mengubah apa pun lagi.
+    function bergabung(lama, baru) {
+      return baru.diff(lama).affectedKeys().hasOnly(['adminUids'])
+        && !(request.auth.uid in lama.adminUids)
+        && baru.adminUids == lama.adminUids.concat([request.auth.uid]);
+    }
+
+    // Lima nilai menit (subuh..isya), semuanya bilangan bulat dalam rentang [lo, hi].
+    function menitValid(m, lo, hi) {
+      return m is map
+        && m.keys().hasOnly(['subuh','dzuhur','ashar','maghrib','isya'])
+        && m.subuh is int && m.subuh >= lo && m.subuh <= hi
+        && m.dzuhur is int && m.dzuhur >= lo && m.dzuhur <= hi
+        && m.ashar is int && m.ashar >= lo && m.ashar <= hi
+        && m.maghrib is int && m.maghrib >= lo && m.maghrib <= hi
+        && m.isya is int && m.isya >= lo && m.isya <= hi;
+    }
+
+    function validMasjid(d) {
+      return d.keys().hasOnly(['name','address','city','lat','lng','timezone','adminUids','deviceUids'])
+        && teks(d.name, 120) && d.name.size() > 0
+        && teks(d.address, 300) && teks(d.city, 80)
+        && d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && d.timezone in ['Asia/Jakarta','Asia/Makassar','Asia/Jayapura']
+        && d.adminUids is list && d.adminUids.size() >= 1 && d.adminUids.size() <= 10
+        && d.deviceUids is list && d.deviceUids.size() <= 20;
+    }
+
+    match /masjids/{masjidId} {
+      allow read: if signedIn()
+        && (request.auth.uid in resource.data.adminUids || request.auth.uid in resource.data.deviceUids);
+      allow create: if pengurusAkun() && validMasjid(request.resource.data)
+        && request.resource.data.adminUids == [request.auth.uid]
+        && request.resource.data.deviceUids.size() == 0;
+      allow update: if validMasjid(request.resource.data)
+        && ((signedIn() && request.auth.uid in resource.data.adminUids)
+            || (punyaUndangan(masjidId) && bergabung(resource.data, request.resource.data)));
+      allow delete: if signedIn() && request.auth.uid in resource.data.adminUids;
+
+      // Daftar pengurus yang bisa dibaca manusia (email dan nama). Ditulis pengurus itu sendiri.
+      match /pengurus/{uid} {
+        allow read: if isAdmin(masjidId);
+        allow create, update: if isAdmin(masjidId) && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['email','nama','joinedAt'])
+          && teks(request.resource.data.email, 254)
+          && teks(request.resource.data.nama, 120)
+          && request.resource.data.joinedAt == request.time;
+        allow delete: if isAdmin(masjidId);
+      }
+
+      match /config/display {
+        allow read: if isAdmin(masjidId) || isDevice(masjidId);
+        allow create, update: if isAdmin(masjidId)
+          && request.resource.data.keys().hasOnly(
+               ['koreksiMenit','jedaIqomahMenit','durasiSholatMenit','menjelangAdzanMenit','pesanSholat','runningText','tema','latarMediaId','updatedAt'])
+          && request.resource.data.durasiSholatMenit is int
+          && request.resource.data.durasiSholatMenit >= 1 && request.resource.data.durasiSholatMenit <= 60
+          && (!('menjelangAdzanMenit' in request.resource.data)
+              || (request.resource.data.menjelangAdzanMenit is int
+                  && request.resource.data.menjelangAdzanMenit >= 0
+                  && request.resource.data.menjelangAdzanMenit <= 60))
+          && teks(request.resource.data.runningText, 500)
+          && (!('pesanSholat' in request.resource.data)
+              || teks(request.resource.data.pesanSholat, 200))
+          && (!('latarMediaId' in request.resource.data)
+              || teks(request.resource.data.latarMediaId, 128))
+          && (!('koreksiMenit' in request.resource.data)
+              || menitValid(request.resource.data.koreksiMenit, -30, 30))
+          && (!('jedaIqomahMenit' in request.resource.data)
+              || menitValid(request.resource.data.jedaIqomahMenit, 0, 60))
+          && (!('tema' in request.resource.data)
+              || request.resource.data.tema in ['hijau','biru','gelap'])
+          && (!('updatedAt' in request.resource.data)
+              || request.resource.data.updatedAt == request.time);
+        allow delete: if isAdmin(masjidId);
+      }
+
+      match /announcements/{id} {
+        allow read: if isAdmin(masjidId) || isDevice(masjidId);
+        allow create, update: if isAdmin(masjidId)
+          && request.resource.data.keys().hasOnly(['title','body','startAt','endAt','priority','mediaId'])
+          && teks(request.resource.data.title, 120) && request.resource.data.title.size() > 0
+          && teks(request.resource.data.body, 1000)
+          && request.resource.data.priority is int
+          && request.resource.data.priority >= 0 && request.resource.data.priority <= 10
+          && (!('mediaId' in request.resource.data) || teks(request.resource.data.mediaId, 128))
+          && rentang(request.resource.data);
+        allow delete: if isAdmin(masjidId);
+      }
+
+      match /media/{id} {
+        allow read: if isAdmin(masjidId) || isDevice(masjidId);
+        allow create, update: if isAdmin(masjidId)
+          && request.resource.data.keys().hasOnly(
+               ['fileName','type','sizeBytes','sha256','durationSec','startAt','endAt','order'])
+          && teks(request.resource.data.fileName, 200)
+          && request.resource.data.type in ['image','video']
+          && request.resource.data.sizeBytes is int
+          && teks(request.resource.data.sha256, 64)
+          && rentang(request.resource.data);
+        allow delete: if isAdmin(masjidId);
+      }
+
+      // Alamat penerima file di TV (jaringan lokal). Hanya pengurus yang membaca; TV menulis dokumennya sendiri.
+      match /receivers/{deviceUid} {
+        allow read: if isAdmin(masjidId);
+        allow create, update: if isDevice(masjidId) && request.auth.uid == deviceUid
+          && request.resource.data.keys().hasOnly(['host','port','token','updatedAt'])
+          && teks(request.resource.data.host, 64) && request.resource.data.host.size() > 0
+          && request.resource.data.port is int
+          && request.resource.data.port >= 1 && request.resource.data.port <= 65535
+          && teks(request.resource.data.token, 64) && request.resource.data.token.size() > 0
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isAdmin(masjidId)
+          || (isDevice(masjidId) && request.auth.uid == deviceUid);
+      }
+
+      match /devices/{deviceUid} {
+        allow read: if isAdmin(masjidId)
+          || (isDevice(masjidId) && request.auth.uid == deviceUid);
+        allow create, update: if isAdmin(masjidId)
+          || (isDevice(masjidId) && request.auth.uid == deviceUid
+              && request.resource.data.keys().hasOnly(['name','lastSeenAt','freeBytes','appVersion'])
+              && teks(request.resource.data.name, 80)
+              && request.resource.data.lastSeenAt == request.time
+              && request.resource.data.freeBytes is int
+              && teks(request.resource.data.appVersion, 30));
+        allow delete: if isAdmin(masjidId);
+      }
+    }
+
+    // Undangan pengurus. ID dokumen = masjidId + '_' + email huruf kecil.
+    match /invites/{inviteId} {
+      allow read: if signedIn()
+        && (resource.data.email == emailSaya() || isAdmin(resource.data.masjidId));
+      allow create: if pengurusAkun()
+        && request.resource.data.keys().hasOnly(['masjidId','masjidName','email','invitedBy','createdAt'])
+        && teks(request.resource.data.masjidId, 128)
+        && isAdmin(request.resource.data.masjidId)
+        && teks(request.resource.data.masjidName, 120)
+        && teks(request.resource.data.email, 254)
+        && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && request.resource.data.invitedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && inviteId == request.resource.data.masjidId + '_' + request.resource.data.email;
+      allow update: if false;
+      allow delete: if signedIn()
+        && (resource.data.email == emailSaya() || isAdmin(resource.data.masjidId));
+    }
+
+    match /messages/{id} {
+      allow read: if signedIn()
+        && (isAdmin(resource.data.fromMasjidId) || isAdmin(resource.data.toMasjidId));
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['fromMasjidId','toMasjidId','participants','body','link','createdAt'])
+        && isAdmin(request.resource.data.fromMasjidId)
+        && request.resource.data.toMasjidId != request.resource.data.fromMasjidId
+        && exists(/databases/$(database)/documents/masjids/$(request.resource.data.toMasjidId))
+        && request.resource.data.participants
+             == [request.resource.data.fromMasjidId, request.resource.data.toMasjidId]
+        && teks(request.resource.data.body, 2000) && request.resource.data.body.size() > 0
+        && (!('link' in request.resource.data)
+            || (teks(request.resource.data.link, 500) && request.resource.data.link.matches('https://.*')))
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

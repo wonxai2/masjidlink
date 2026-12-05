@@ -1,0 +1,29 @@
+Lanjutkan proyek MasjidLink. Kerjakan modul :tv dengan Compose for TV, memakai model dan repository dari :core. Target: monitor masjid, landscape, menyala 24 jam, dioperasikan dengan remote (D-pad).
+
+TAHAP 1 - Tampilan jadwal (harus jalan tanpa internet)
+- Jam besar, tanggal Masehi dan Hijriah (dengan koreksi hari), nama dan alamat masjid
+- Kartu Subuh, Syuruq, Dzuhur, Ashar, Maghrib, Isya; sorot waktu berikutnya dan hitung mundur
+- Alur otomatis: menjelang adzan -> adzan -> hitung mundur iqomah -> layar tenang selama sholat -> kembali normal
+- Hari Jumat: Dzuhur diganti Jumat
+- Running text pengumuman
+- Teks terbaca dari jarak 10 meter, layout aman untuk 720p dan 1080p, cegah burn-in
+- Layar tetap menyala, buka otomatis setelah boot (jelaskan batasan tiap versi Android)
+- Menu pengaturan lokal untuk lokasi dan koreksi waktu
+
+TAHAP 2 - Sinkronisasi
+- Login anonim Firebase Auth
+- Pairing: tampilkan QR berisi deviceUid, nama layanan LAN, dan token sekali pakai yang kedaluwarsa
+- Dengarkan config dan announcements secara realtime; perbarui lastSeenAt paling sering tiap 6 jam
+- Tetap menampilkan data cache saat offline
+
+TAHAP 3 - Media lokal
+- Server HTTP Ktor di foreground service, diumumkan lewat NSD
+- Endpoint: pair, upload (bertahap dan bisa dilanjutkan), daftar, hapus, sisa ruang
+- Semua endpoint selain pair wajib terautentikasi; verifikasi sha256, batasi ukuran dan tipe file, cegah path traversal
+- Simpan di getExternalFilesDir(), putar gambar dengan Coil dan video dengan Media3 ExoPlayer
+- Slideshow sesuai urutan dan jadwal, berhenti otomatis saat adzan, iqomah, dan sholat; video default tanpa suara
+- Hapus media kedaluwarsa
+- Tangani izin jaringan lokal dan foreground service sesuai targetSdk
+
+ATURAN KERJA
+Kerjakan satu tahap per giliran. Setelah tiap tahap: pastikan build berhasil, tulis unit test untuk mesin status adzan/iqomah, beri checklist uji manual di TV, lalu tunggu konfirmasi saya.

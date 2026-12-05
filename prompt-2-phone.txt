@@ -1,0 +1,30 @@
+Lanjutkan proyek MasjidLink. Kerjakan modul :admin dengan Jetpack Compose Material 3, memakai :core. Pengguna: pengurus masjid yang awam teknologi. Bahasa Indonesia, tombol besar, alur sederhana, pesan error yang jelas.
+
+TAHAP 1 - Akun dan masjid
+- Login Google dan email (tanpa SMS)
+- Buat profil masjid, pilih lokasi lewat GPS atau isi koordinat manual
+- Undang dan hapus pengurus lain
+- Pairing TV dengan memindai QR, lalu daftarkan deviceUid ke masjid; bisa mencabut perangkat
+
+TAHAP 2 - Pengaturan dan pengumuman
+- Koreksi waktu sholat, jeda iqomah, durasi sholat, running text, tema
+- Pratinjau jadwal hari ini
+- Tambah, ubah, hapus pengumuman dengan jadwal tayang
+- Status TV: terakhir tersambung dan sisa ruang
+
+TAHAP 3 - Kirim media lewat WiFi lokal
+- Temukan TV dengan NSD
+- Pilih foto/video dengan Photo Picker, kompres (gambar maks 1920 px, video 720p)
+- Upload dengan progres, bisa dibatalkan dan dilanjutkan, cek sha256
+- Atur urutan dan jadwal tayang, hapus media
+- Pesan bantuan jika TV tidak ditemukan (beda WiFi atau AP isolation)
+- Tangani izin jaringan lokal sesuai targetSdk
+
+TAHAP 4 - Komunikasi antar masjid
+- Direktori masjid dengan pencarian nama/kota, hanya menampilkan data publik (pisahkan dari data pengurus)
+- Kirim dan terima pesan teks serta link YouTube/Drive
+- Pagination, tanda belum dibaca, blokir dan laporkan pengirim
+- Notifikasi saat aplikasi terbuka; jelaskan opsi push gratis lewat FCM + Google Apps Script, jangan diimplementasikan sebelum saya setujui
+
+ATURAN KERJA
+Kerjakan satu tahap per giliran. Setelah tiap tahap: perbarui Security Rules dan test-nya, pastikan build berhasil, beri checklist uji manual, lalu tunggu konfirmasi saya.

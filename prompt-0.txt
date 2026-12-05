@@ -1,0 +1,40 @@
+Anda adalah senior Android engineer. Buat fondasi proyek "MasjidLink" dalam satu monorepo Gradle.
+
+MODUL
+- :core  = model data, repository Firestore, perhitungan waktu sholat, protokol transfer LAN
+- :tv    = aplikasi Android TV (applicationId com.masjidlink.tv)
+- :admin = aplikasi ponsel pengurus (applicationId com.masjidlink.admin)
+
+TEKNOLOGI
+Kotlin, Gradle Kotlin DSL + version catalog, Jetpack Compose, MVVM, Coroutines/Flow, Hilt, DataStore.
+Gunakan versi stabil terbaru yang saling kompatibel, jangan versi alpha jika ada versi stabil.
+
+BATASAN BIAYA
+Hanya Firebase paket Spark: Firestore, Authentication, Crashlytics.
+DILARANG memakai Cloud Storage, Cloud Functions, atau server sewaan.
+File gambar/video hanya disimpan di perangkat.
+
+MODEL FIRESTORE
+masjids/{masjidId}: name, address, city, lat, lng, timezone, adminUids[], deviceUids[]
+masjids/{masjidId}/config/display: koreksiMenit{subuh,dzuhur,ashar,maghrib,isya}, jedaIqomahMenit{...}, durasiSholatMenit, runningText, tema, updatedAt
+masjids/{masjidId}/announcements/{id}: title, body, startAt, endAt, priority, mediaId?
+masjids/{masjidId}/media/{id}: fileName, type, sizeBytes, sha256, durationSec, startAt, endAt, order
+masjids/{masjidId}/devices/{deviceUid}: name, lastSeenAt, freeBytes, appVersion
+messages/{id}: fromMasjidId, toMasjidId, participants[], body, link?, createdAt
+
+WAKTU SHOLAT
+Hitung offline dengan library Adhan (batoulapps). Default mengikuti kriteria Kemenag: sudut Subuh 20 derajat, Isya 18 derajat, ihtiyat 2 menit. Semua bisa dikoreksi per waktu. Dukung WIB, WITA, WIT.
+Buat unit test, dan sediakan cara membandingkan hasil dengan jadwal resmi Kemenag.
+
+KEAMANAN
+Tulis Firestore Security Rules beserta test emulator:
+- hanya adminUids yang boleh mengubah data masjidnya
+- deviceUids hanya boleh membaca data masjidnya dan memperbarui dokumen devices miliknya
+- pesan hanya bisa dibaca pengurus masjid pengirim dan penerima; pengirim tidak bisa memalsukan fromMasjidId
+Jangan menyimpan kunci service account di aplikasi.
+
+HEMAT KUOTA
+Aktifkan cache offline, batasi query (limit dan filter), lepas listener yang tidak dipakai.
+
+CARA KERJA
+Tampilkan dulu struktur folder dan rencana, lalu tulis kode lengkap yang bisa di-build, tanpa TODO kosong. Akhiri dengan langkah setup Firebase dan perintah build/test.

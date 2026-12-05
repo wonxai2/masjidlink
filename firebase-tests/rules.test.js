@@ -1,0 +1,250 @@
+import { readFileSync } from 'node:fs';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import {
+  addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query,
+  serverTimestamp, setDoc, updateDoc, where,
+} from 'firebase/firestore';
+
+let env;
+const masjid = (admin, device) => ({
+  name: 'Masjid', address: 'Jl. A', city: 'Bandung', lat: -6.9, lng: 107.6,
+  timezone: 'Asia/Jakarta', adminUids: [admin], deviceUids: [device],
+});
+const as = (uid, provider = 'password') =>
+  env.authenticatedContext(uid, { firebase: { sign_in_provider: provider } }).firestore();
+const tv = () => as('tvA', 'anonymous');
+const akun = (uid, email, verified = true, provider = 'password') =>
+  env.authenticatedContext(uid, { email, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
+const undangan = (masjidId, email, oleh) => ({
+  masjidId, masjidName: 'Masjid', email, invitedBy: oleh, createdAt: serverTimestamp(),
+});
+const laporan = () => ({ name: 'TV', lastSeenAt: serverTimestamp(), freeBytes: 1000, appVersion: '1.0' });
+const pesan = (from, to) => ({
+  fromMasjidId: from, toMasjidId: to, participants: [from, to], body: 'Salam', createdAt: serverTimestamp(),
+});
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-masjidlink',
+    firestore: { rules: readFileSync('../firestore.rules', 'utf8') },
+  });
+});
+after(async () => env.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'masjids/A'), masjid('adminA', 'tvA'));
+    await setDoc(doc(db, 'masjids/B'), masjid('adminB', 'tvB'));
+    await setDoc(doc(db, 'masjids/C'), masjid('adminC', 'tvC'));
+    await setDoc(doc(db, 'messages/m1'), { ...pesan('A', 'B'), createdAt: new Date() });
+  });
+});
+
+describe('masjid', () => {
+  test('pengurus mengubah masjidnya', () =>
+    assertSucceeds(updateDoc(doc(as('adminA'), 'masjids/A'), { name: 'Baru' })));
+  test('pengurus lain ditolak', () =>
+    assertFails(updateDoc(doc(as('adminB'), 'masjids/A'), { name: 'Baru' })));
+  test('tanpa login ditolak', () =>
+    assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'masjids/A'))));
+  test('akun anonim tidak bisa membuat masjid', () =>
+    assertFails(setDoc(doc(as('x', 'anonymous'), 'masjids/X'), { ...masjid('x', 'y'), deviceUids: [] })));
+  test('akun email membuat masjid miliknya', () =>
+    assertSucceeds(setDoc(doc(as('x'), 'masjids/X'), { ...masjid('x', 'y'), deviceUids: [] })));
+  test('pengurus mengubah config', () =>
+    assertSucceeds(setDoc(doc(as('adminA'), 'masjids/A/config/display'),
+      { durasiSholatMenit: 10, runningText: 'Halo', updatedAt: serverTimestamp() })));
+});
+
+describe('perangkat TV', () => {
+  test('membaca masjidnya', () => assertSucceeds(getDoc(doc(tv(), 'masjids/A'))));
+  test('menemukan masjidnya lewat query', () =>
+    assertSucceeds(getDocs(query(collection(tv(), 'masjids'), where('deviceUids', 'array-contains', 'tvA'), limit(1)))));
+  test('tidak membaca masjid lain', () => assertFails(getDoc(doc(tv(), 'masjids/B'))));
+  test('tidak mengubah masjid', () => assertFails(updateDoc(doc(tv(), 'masjids/A'), { name: 'X' })));
+  test('tidak mengubah config', () =>
+    assertFails(setDoc(doc(tv(), 'masjids/A/config/display'), { durasiSholatMenit: 1, runningText: '' })));
+  test('memperbarui dokumen miliknya', () =>
+    assertSucceeds(setDoc(doc(tv(), 'masjids/A/devices/tvA'), laporan())));
+  test('tidak memperbarui dokumen perangkat lain', () =>
+    assertFails(setDoc(doc(tv(), 'masjids/A/devices/lain'), laporan())));
+  test('tidak membaca pesan', () => assertFails(getDoc(doc(tv(), 'messages/m1'))));
+});
+
+describe('pesan', () => {
+  test('pengirim dan penerima membaca', async () => {
+    await assertSucceeds(getDoc(doc(as('adminA'), 'messages/m1')));
+    await assertSucceeds(getDoc(doc(as('adminB'), 'messages/m1')));
+  });
+  test('pihak ketiga ditolak', () => assertFails(getDoc(doc(as('adminC'), 'messages/m1'))));
+  test('query kotak masuk diizinkan', () =>
+    assertSucceeds(getDocs(query(collection(as('adminB'), 'messages'),
+      where('toMasjidId', '==', 'B'), orderBy('createdAt', 'desc'), limit(30)))));
+  test('query milik masjid lain ditolak', () =>
+    assertFails(getDocs(query(collection(as('adminC'), 'messages'), where('toMasjidId', '==', 'B'), limit(30)))));
+  test('mengirim dari masjid sendiri', () =>
+    assertSucceeds(addDoc(collection(as('adminA'), 'messages'), pesan('A', 'B'))));
+  test('fromMasjidId palsu ditolak', () =>
+    assertFails(addDoc(collection(as('adminC'), 'messages'), pesan('A', 'B'))));
+  test('participants palsu ditolak', () =>
+    assertFails(addDoc(collection(as('adminA'), 'messages'), { ...pesan('A', 'B'), participants: ['A', 'C'] })));
+});
+
+describe('undangan pengurus', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'invites/A_calon@mail.com'), {
+        masjidId: 'A', masjidName: 'Masjid', email: 'calon@mail.com',
+        invitedBy: 'adminA', createdAt: new Date(),
+      });
+    });
+  });
+
+  test('pengurus membuat undangan untuk masjidnya', () =>
+    assertSucceeds(setDoc(doc(as('adminA'), 'invites/A_baru@mail.com'), undangan('A', 'baru@mail.com', 'adminA'))));
+  test('pengurus masjid lain tidak bisa mengundang ke masjid A', () =>
+    assertFails(setDoc(doc(as('adminB'), 'invites/A_baru@mail.com'), undangan('A', 'baru@mail.com', 'adminB'))));
+  test('email huruf besar ditolak', () =>
+    assertFails(setDoc(doc(as('adminA'), 'invites/A_Baru@mail.com'), undangan('A', 'Baru@mail.com', 'adminA'))));
+  test('email tidak valid ditolak', () =>
+    assertFails(setDoc(doc(as('adminA'), 'invites/A_bukan-email'), undangan('A', 'bukan-email', 'adminA'))));
+  test('ID dokumen tidak cocok ditolak', () =>
+    assertFails(setDoc(doc(as('adminA'), 'invites/A_lain@mail.com'), undangan('A', 'baru@mail.com', 'adminA'))));
+  test('akun anonim tidak bisa mengundang', () =>
+    assertFails(setDoc(doc(as('adminA', 'anonymous'), 'invites/A_baru@mail.com'), undangan('A', 'baru@mail.com', 'adminA'))));
+  test('undangan tidak bisa diubah', () =>
+    assertFails(updateDoc(doc(as('adminA'), 'invites/A_calon@mail.com'), { masjidName: 'Lain' })));
+
+  test('pengurus dan penerima membaca undangan', async () => {
+    await assertSucceeds(getDoc(doc(as('adminA'), 'invites/A_calon@mail.com')));
+    await assertSucceeds(getDoc(doc(akun('calon', 'calon@mail.com'), 'invites/A_calon@mail.com')));
+  });
+  test('orang lain tidak membaca undangan', () =>
+    assertFails(getDoc(doc(akun('orang', 'orang@mail.com'), 'invites/A_calon@mail.com'))));
+
+  test('calon bergabung dengan undangan dan email terverifikasi', () =>
+    assertSucceeds(updateDoc(doc(akun('calon', 'calon@mail.com'), 'masjids/A'), { adminUids: arrayUnion('calon') })));
+  test('email belum terverifikasi ditolak', () =>
+    assertFails(updateDoc(doc(akun('calon', 'calon@mail.com', false), 'masjids/A'), { adminUids: arrayUnion('calon') })));
+  test('tanpa undangan ditolak', () =>
+    assertFails(updateDoc(doc(akun('orang', 'orang@mail.com'), 'masjids/A'), { adminUids: arrayUnion('orang') })));
+  test('undangan masjid lain tidak berlaku', () =>
+    assertFails(updateDoc(doc(akun('calon', 'calon@mail.com'), 'masjids/B'), { adminUids: arrayUnion('calon') })));
+  test('bergabung sambil mengubah data lain ditolak', () =>
+    assertFails(updateDoc(doc(akun('calon', 'calon@mail.com'), 'masjids/A'), { adminUids: arrayUnion('calon'), name: 'Dibajak' })));
+  test('menambahkan UID orang lain ditolak', () =>
+    assertFails(updateDoc(doc(akun('calon', 'calon@mail.com'), 'masjids/A'), { adminUids: arrayUnion('temanku') })));
+  test('akun anonim tidak bisa bergabung', () =>
+    assertFails(updateDoc(doc(akun('calon', 'calon@mail.com', true, 'anonymous'), 'masjids/A'), { adminUids: arrayUnion('calon') })));
+  test('penerima menghapus undangan setelah bergabung', () =>
+    assertSucceeds(deleteDoc(doc(akun('calon', 'calon@mail.com'), 'invites/A_calon@mail.com'))));
+  test('orang lain tidak menghapus undangan', () =>
+    assertFails(deleteDoc(doc(akun('orang', 'orang@mail.com'), 'invites/A_calon@mail.com'))));
+});
+
+describe('pengaturan tampilan (config)', () => {
+  const menit = (n) => ({ subuh: n, dzuhur: n, ashar: n, maghrib: n, isya: n });
+  const config = (extra = {}) => ({
+    koreksiMenit: menit(0), jedaIqomahMenit: menit(10), durasiSholatMenit: 10,
+    runningText: 'Selamat datang', tema: 'hijau', updatedAt: serverTimestamp(), ...extra,
+  });
+  const ref = (db) => doc(db, 'masjids/A/config/display');
+
+  test('pengurus menyimpan config lengkap', () => assertSucceeds(setDoc(ref(as('adminA')), config())));
+  test('koreksi negatif dalam batas diterima', () =>
+    assertSucceeds(setDoc(ref(as('adminA')), config({ koreksiMenit: menit(-30) }))));
+  test('koreksi di luar batas ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ koreksiMenit: menit(31) }))));
+  test('koreksi bukan bilangan bulat ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ koreksiMenit: { ...menit(0), subuh: 1.5 } }))));
+  test('koreksi kurang satu waktu ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ koreksiMenit: { subuh: 0, dzuhur: 0, ashar: 0, maghrib: 0 } }))));
+  test('jeda iqomah negatif ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ jedaIqomahMenit: menit(-1) }))));
+  test('jeda iqomah lebih dari 60 ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ jedaIqomahMenit: menit(61) }))));
+  test('durasi sholat 0 ditolak', () => assertFails(setDoc(ref(as('adminA')), config({ durasiSholatMenit: 0 }))));
+  test('durasi sholat lebih dari 60 ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ durasiSholatMenit: 61 }))));
+  test('tema tidak dikenal ditolak', () => assertFails(setDoc(ref(as('adminA')), config({ tema: 'merah' }))));
+  test('running text terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ runningText: 'x'.repeat(501) }))));
+  test('updatedAt palsu ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), config({ updatedAt: new Date('2020-01-01') }))));
+  test('field tambahan ditolak', () => assertFails(setDoc(ref(as('adminA')), config({ peran: 'x' }))));
+  test('pengurus masjid lain ditolak', () => assertFails(setDoc(ref(as('adminB')), config())));
+  test('TV tidak bisa menulis config', () => assertFails(setDoc(ref(tv()), config())));
+  test('TV membaca config masjidnya', () => assertSucceeds(getDoc(ref(tv()))));
+});
+
+describe('pengumuman', () => {
+  const mulai = new Date('2026-12-05T00:00:00Z');
+  const akhir = new Date('2026-12-06T00:00:00Z');
+  const umum = (extra = {}) => ({ title: 'Kajian', body: 'Ba\'da Maghrib', startAt: mulai, endAt: akhir, priority: 1, ...extra });
+  const ref = (db, id = 'p1') => doc(db, `masjids/A/announcements/${id}`);
+
+  test('pengurus membuat pengumuman', () => assertSucceeds(setDoc(ref(as('adminA')), umum())));
+  test('dengan mediaId diterima', () =>
+    assertSucceeds(setDoc(ref(as('adminA')), umum({ mediaId: 'media1' }))));
+  test('akhir sebelum mulai ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), umum({ startAt: akhir, endAt: mulai }))));
+  test('akhir sama dengan mulai ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), umum({ endAt: mulai }))));
+  test('judul kosong ditolak', () => assertFails(setDoc(ref(as('adminA')), umum({ title: '' }))));
+  test('judul terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), umum({ title: 'x'.repeat(121) }))));
+  test('isi terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(as('adminA')), umum({ body: 'x'.repeat(1001) }))));
+  test('prioritas di atas 10 ditolak', () => assertFails(setDoc(ref(as('adminA')), umum({ priority: 11 }))));
+  test('prioritas negatif ditolak', () => assertFails(setDoc(ref(as('adminA')), umum({ priority: -1 }))));
+  test('tanpa prioritas ditolak', () => {
+    const { priority, ...tanpa } = umum();
+    return assertFails(setDoc(ref(as('adminA')), tanpa));
+  });
+  test('field tambahan ditolak', () => assertFails(setDoc(ref(as('adminA')), umum({ rahasia: 1 }))));
+  test('pengurus masjid lain ditolak', () => assertFails(setDoc(ref(as('adminB')), umum())));
+  test('TV tidak bisa menulis', () => assertFails(setDoc(ref(tv()), umum())));
+  test('TV membaca pengumuman masjidnya', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(ref(ctx.firestore()), umum()); });
+    await assertSucceeds(getDoc(ref(tv())));
+  });
+  test('TV masjid lain tidak membaca', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(ref(ctx.firestore()), umum()); });
+    await assertFails(getDoc(ref(as('tvB', 'anonymous'))));
+  });
+  test('pengurus menghapus pengumuman', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(ref(ctx.firestore()), umum()); });
+    await assertSucceeds(deleteDoc(ref(as('adminA'))));
+  });
+  test('TV tidak menghapus pengumuman', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(ref(ctx.firestore()), umum()); });
+    await assertFails(deleteDoc(ref(tv())));
+  });
+});
+
+describe('daftar pengurus', () => {
+  const profil = () => ({ email: 'admina@mail.com', nama: 'Admin A', joinedAt: serverTimestamp() });
+
+  test('pengurus menulis datanya sendiri', () =>
+    assertSucceeds(setDoc(doc(as('adminA'), 'masjids/A/pengurus/adminA'), profil())));
+  test('tidak bisa menulis atas nama orang lain', () =>
+    assertFails(setDoc(doc(as('adminA'), 'masjids/A/pengurus/lain'), profil())));
+  test('bukan pengurus ditolak', () =>
+    assertFails(setDoc(doc(as('adminB'), 'masjids/A/pengurus/adminB'), profil())));
+  test('field tambahan ditolak', () =>
+    assertFails(setDoc(doc(as('adminA'), 'masjids/A/pengurus/adminA'), { ...profil(), peran: 'owner' })));
+  test('pengurus membaca daftar', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'masjids/A/pengurus/adminA'), { email: 'a@mail.com', nama: 'A', joinedAt: new Date() });
+    });
+    await assertSucceeds(getDocs(collection(as('adminA'), 'masjids/A/pengurus')));
+  });
+  test('masjid lain tidak membaca daftar', () =>
+    assertFails(getDocs(collection(as('adminB'), 'masjids/A/pengurus'))));
+  test('TV tidak membaca daftar pengurus', () =>
+    assertFails(getDocs(collection(tv(), 'masjids/A/pengurus'))));
+  test('pengurus menghapus entri pengurus', () =>
+    assertSucceeds(deleteDoc(doc(as('adminA'), 'masjids/A/pengurus/adminA'))));
+});
