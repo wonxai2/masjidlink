@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -106,6 +107,18 @@ private fun PanelDuaBaris(
     ) {
         Tulisan(judul, (ukuranJudul * skala).toInt(), tebal = tebalJudul)
         Tulisan(isi, (ukuranIsi * skala).toInt(), warna = warnaIsi, tebal = tebalIsi)
+    }
+}
+
+/**
+ * Membuat semua ukuran dp/sp mengikuti resolusi TV. Basis desain 960x540 dp (TV 1080p, density 2,0);
+ * skala seragam diambil dari sisi yang paling membatasi, lalu isi memenuhi sisa ruang.
+ */
+@Composable
+fun SkalaTv(isi: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val skala = minOf(constraints.maxWidth / 960f, constraints.maxHeight / 540f).coerceAtLeast(0.5f)
+        CompositionLocalProvider(LocalDensity provides Density(skala, 1f)) { isi() }
     }
 }
 

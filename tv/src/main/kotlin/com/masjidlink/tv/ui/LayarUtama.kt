@@ -242,7 +242,7 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
             }
 
             // Sisi kiri: jam, tanggal, jadwal
-            Box(
+            BoxWithConstraints(
                 Modifier.width(443.dp).fillMaxHeight()
                     .background(Brush.horizontalGradient(listOf(p.sisiGelap, p.sisi, p.sisi))),
             ) {
@@ -253,7 +253,9 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
                         if ((s.hijriah?.namaBulan?.length ?: 0) > 12) 17 else 19, tebal = FontWeight.Bold,
                     )
                 }
-                daftar.forEachIndexed { i, b -> KartuWaktu(b, i == aktif, p, (162 + i * 131).dp) }
+                // Layar yang lebih tinggi dari 16:9 membagi sisa tinggi secara merata ke enam kartu.
+                val jarak = ((maxHeight.value - 162f - 18f) / 6f).coerceAtLeast(131f)
+                daftar.forEachIndexed { i, b -> KartuWaktu(b, i == aktif, p, (162f + i * jarak).dp, (jarak - 6f).dp) }
             }
         }
 
@@ -272,13 +274,13 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
 }
 
 @Composable
-private fun KartuWaktu(b: Baris, aktif: Boolean, p: Palet, atas: Dp) {
+private fun KartuWaktu(b: Baris, aktif: Boolean, p: Palet, atas: Dp, tinggi: Dp) {
     val warna = if (aktif) p.aksen else Color.White
     val bentuk = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
     Row(
         Modifier.offset(y = atas).requiredWidthIn(min = 0.dp)
             .wrapContentWidth(Alignment.Start, unbounded = true)
-            .width(if (aktif) 501.dp else 420.dp).height(125.dp)
+            .width(if (aktif) 501.dp else 420.dp).height(tinggi)
             .shadow(8.dp, bentuk).background(if (aktif) p.kartuAktif else p.kartu, bentuk),
         verticalAlignment = Alignment.CenterVertically,
     ) {

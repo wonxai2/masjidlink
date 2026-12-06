@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.google.firebase.FirebaseApp
 import com.masjidlink.tv.ui.SetupFirebaseScreen
+import com.masjidlink.tv.ui.SkalaTv
 import com.masjidlink.tv.ui.TvRoot
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -15,6 +16,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val siap = FirebaseApp.getApps(this).isNotEmpty()
-        setContent { if (siap) TvRoot() else SetupFirebaseScreen() }
+        setContent { SkalaTv { if (siap) TvRoot() else SetupFirebaseScreen() } }
     }
 }
