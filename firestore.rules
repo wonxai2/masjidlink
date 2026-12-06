@@ -78,7 +78,7 @@ service cloud.firestore {
         allow read: if isAdmin(masjidId) || isDevice(masjidId);
         allow create, update: if isAdmin(masjidId)
           && request.resource.data.keys().hasOnly(
-               ['koreksiMenit','jedaIqomahMenit','durasiSholatMenit','menjelangAdzanMenit','pesanSholat','runningText','tema','latarMediaId','updatedAt'])
+               ['koreksiMenit','jedaIqomahMenit','durasiSholatMenit','menjelangAdzanMenit','pesanSholat','runningText','tema','latarMediaId','template','eventNama','eventTanggal','updatedAt'])
           && request.resource.data.durasiSholatMenit is int
           && request.resource.data.durasiSholatMenit >= 1 && request.resource.data.durasiSholatMenit <= 60
           && (!('menjelangAdzanMenit' in request.resource.data)
@@ -90,6 +90,14 @@ service cloud.firestore {
               || teks(request.resource.data.pesanSholat, 200))
           && (!('latarMediaId' in request.resource.data)
               || teks(request.resource.data.latarMediaId, 128))
+          && (!('template' in request.resource.data)
+              || request.resource.data.template in ['1','2'])
+          && (!('eventNama' in request.resource.data)
+              || teks(request.resource.data.eventNama, 60))
+          && (!('eventTanggal' in request.resource.data)
+              || (teks(request.resource.data.eventTanggal, 10)
+                  && (request.resource.data.eventTanggal == ''
+                      || request.resource.data.eventTanggal.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))
           && (!('koreksiMenit' in request.resource.data)
               || menitValid(request.resource.data.koreksiMenit, -30, 30))
           && (!('jedaIqomahMenit' in request.resource.data)
@@ -111,6 +119,18 @@ service cloud.firestore {
           && request.resource.data.priority >= 0 && request.resource.data.priority <= 10
           && (!('mediaId' in request.resource.data) || teks(request.resource.data.mediaId, 128))
           && rentang(request.resource.data);
+        allow delete: if isAdmin(masjidId);
+      }
+
+      match /hadiths/{id} {
+        allow read: if isAdmin(masjidId) || isDevice(masjidId);
+        allow create, update: if isAdmin(masjidId)
+          && request.resource.data.keys().hasOnly(['teks','sumber','aktif','urutan'])
+          && teks(request.resource.data.teks, 600) && request.resource.data.teks.size() > 0
+          && teks(request.resource.data.sumber, 120)
+          && request.resource.data.aktif is bool
+          && request.resource.data.urutan is int
+          && request.resource.data.urutan >= 0 && request.resource.data.urutan <= 10000;
         allow delete: if isAdmin(masjidId);
       }
 
@@ -153,6 +173,32 @@ service cloud.firestore {
               && teks(request.resource.data.appVersion, 30));
         allow delete: if isAdmin(masjidId);
       }
+    }
+
+    // Superadmin: akun email/Google dengan email terverifikasi yang cocok persis dengan alamat ini.
+    function superadmin() {
+      return pengurusAkun()
+        && request.auth.token.get('email_verified', false) == true
+        && emailSaya() == 'aq.wonx@gmail.com';
+    }
+
+    // Konfigurasi global aplikasi. Dibaca semua perangkat/pengurus yang masuk (TV memakai akun anonim);
+    // hanya superadmin yang boleh menulis.
+    match /app_config/tv_update {
+      allow read: if signedIn();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(
+             ['linkDrive','versionCode','versionName','sha256','catatan','updatedBy','updatedAt'])
+        && teks(request.resource.data.linkDrive, 500)
+        && request.resource.data.linkDrive.matches('https://drive[.]google[.]com/.*')
+        && request.resource.data.versionCode is int
+        && request.resource.data.versionCode >= 1
+        && teks(request.resource.data.versionName, 30)
+        && teks(request.resource.data.sha256, 64)
+        && teks(request.resource.data.catatan, 300)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if superadmin();
     }
 
     // Undangan pengurus. ID dokumen = masjidId + '_' + email huruf kecil.

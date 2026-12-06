@@ -51,6 +51,9 @@ internal fun DocumentSnapshot.keConfig(): DisplayConfig {
         updatedAt = waktu("updatedAt"),
         pesanSholat = teks("pesanSholat").ifBlank { d.pesanSholat },
         latarMediaId = teks("latarMediaId"),
+        template = teks("template").ifBlank { d.template },
+        eventNama = teks("eventNama"),
+        eventTanggal = teks("eventTanggal"),
     )
 }
 
@@ -60,6 +63,17 @@ internal fun DisplayConfig.keMap(): Map<String, Any> = mapOf(
     "durasiSholatMenit" to durasiSholatMenit, "runningText" to runningText, "tema" to tema,
     "menjelangAdzanMenit" to menjelangAdzanMenit, "pesanSholat" to pesanSholat,
     "latarMediaId" to latarMediaId,
+    "template" to template, "eventNama" to eventNama, "eventTanggal" to eventTanggal,
+)
+
+internal fun DocumentSnapshot.keHadist() = Hadist(
+    id = id, teks = teks("teks"), sumber = teks("sumber"),
+    aktif = get("aktif") as? Boolean ?: true,
+    urutan = angka("urutan").toInt(),
+)
+
+internal fun Hadist.keMap(): Map<String, Any> = mapOf(
+    "teks" to teks, "sumber" to sumber, "aktif" to aktif, "urutan" to urutan,
 )
 
 internal fun DocumentSnapshot.keAnnouncement() = Announcement(
@@ -107,6 +121,15 @@ internal fun DocumentSnapshot.keUndangan() = Undangan(
     masjidId = teks("masjidId"), masjidName = teks("masjidName"), email = teks("email"),
     invitedBy = teks("invitedBy"), createdAt = waktu("createdAt"),
 )
+
+internal fun DocumentSnapshot.keUpdateTv(): UpdateTv {
+    if (!exists()) return UpdateTv()
+    return UpdateTv(
+        linkDrive = teks("linkDrive"), versionCode = angka("versionCode"),
+        versionName = teks("versionName"), sha256 = teks("sha256"),
+        catatan = teks("catatan"), updatedBy = teks("updatedBy"), updatedAt = waktu("updatedAt"),
+    )
+}
 
 internal fun DocumentSnapshot.keMessage() = Message(
     id = id, fromMasjidId = teks("fromMasjidId"), toMasjidId = teks("toMasjidId"),

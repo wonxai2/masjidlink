@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,8 +99,9 @@ private fun Huruf(
     fontWeight = tebal, textAlign = rata, maxLines = baris, overflow = TextOverflow.Ellipsis,
 )
 
+/** Template 1: tampilan lama (jadwal di sisi kiri, media di kanan). */
 @Composable
-fun LayarUtama(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
+fun LayarTemplate1(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val skala = minOf(constraints.maxWidth / LEBAR_DESAIN, constraints.maxHeight / TINGGI_DESAIN)
         CompositionLocalProvider(LocalDensity provides Density(skala, 1f)) {
@@ -435,4 +437,251 @@ private fun PanelFase(p: Palet, judul: String, isi: String) = Column(
 ) {
     Huruf(judul, 58, tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 2)
     Huruf(isi, 110, warna = p.aksen, tebal = FontWeight.Black, rata = TextAlign.Center)
+}
+
+/** Memilih template dari DisplayConfig.template. Saat sholat berlangsung, layar tenang milik Template 1 dipakai untuk semua template. */
+@Composable
+fun LayarUtama(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
+    if (s.data.config.template == DisplayConfig.TEMPLATE_2 && s.fase !is FaseLayar.Sholat) {
+        LayarTemplate2(s, onTerima, onMulaiServer, onPengaturan)
+    } else {
+        LayarTemplate1(s, onTerima, onMulaiServer, onPengaturan)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Template 2: header nama masjid di atas, media di kiri, panel jam/event/hadist di kanan, jadwal di bawah.
+// ---------------------------------------------------------------------------------------------
+
+private const val AYAT_BAWAAN = "Ingatlah, hanya dengan mengingat Allah hati menjadi tentram."
+private const val SUMBER_BAWAAN = "QS. Ar-Ra’d: 28"
+private val EMAS_KIRI = Color(0xFFC9A24B)
+private val EMAS_KANAN = Color(0xFFF8E58F)
+private val BIRU_TUA_TEKS = Color(0xFF123A68)
+
+/** Teks countdown event (misalnya "Ramadhan 30 hari lagi"); null bila tidak ada event atau sudah lewat. */
+private fun teksEvent(s: TvState, hariIni: java.time.LocalDate): String? {
+    val c = s.data.config
+    if (c.eventNama.isBlank() || c.eventTanggal.isBlank()) return null
+    val tgl = runCatching { java.time.LocalDate.parse(c.eventTanggal.trim()) }.getOrNull() ?: return null
+    val hari = java.time.temporal.ChronoUnit.DAYS.between(hariIni, tgl)
+    return when {
+        hari > 0 -> "${c.eventNama} $hari hari lagi"
+        hari == 0L -> "${c.eventNama} hari ini"
+        else -> null
+    }
+}
+
+/** Hadist aktif bergantian tiap 15 detik; memakai ayat bawaan bila belum ada hadist. */
+private fun hadistTampil(s: TvState): Pair<String, String> {
+    val d = s.data.hadist
+    if (d.isEmpty()) return AYAT_BAWAAN to SUMBER_BAWAAN
+    val h = d[((s.sekarang.epochSecond / 15) % d.size).toInt()]
+    return h.teks to h.sumber
+}
+
+@Composable
+fun LayarTemplate2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val skala = minOf(constraints.maxWidth / LEBAR_DESAIN, constraints.maxHeight / TINGGI_DESAIN)
+        CompositionLocalProvider(LocalDensity provides Density(skala, 1f)) {
+            IsiLayar2(s, onTerima, onMulaiServer, onPengaturan)
+        }
+    }
+}
+
+@Composable
+private fun IsiLayar2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
+    val masjid = s.data.masjid ?: return
+    val p = palet(s.data.config.tema)
+    val lokal = s.sekarang.atZone(s.zona.zone)
+    val fase = s.fase
+    val jumat = lokal.dayOfWeek == DayOfWeek.FRIDAY
+    val (gx, gy) = GESERAN[((s.sekarang.epochSecond / 300) % GESERAN.size).toInt()]
+    val geser = Modifier.offset(gx.dp, gy.dp)
+
+    fun nama(x: WaktuSholat) = if (x == WaktuSholat.DZUHUR && jumat) "Jumat" else x.label
+
+    val daftar = s.jadwal?.let { j ->
+        listOf(
+            Baris("Subuh", j[WaktuSholat.SUBUH], WaktuSholat.SUBUH, Ikon.SUBUH),
+            Baris("Shuruq", j.terbit, null, Ikon.SYURUQ),
+            Baris(if (jumat) "Jumat" else "Dzuhur", j[WaktuSholat.DZUHUR], WaktuSholat.DZUHUR, Ikon.DZUHUR),
+            Baris("Ashar", j[WaktuSholat.ASHAR], WaktuSholat.ASHAR, Ikon.ASHAR),
+            Baris("Maghrib", j[WaktuSholat.MAGHRIB], WaktuSholat.MAGHRIB, Ikon.MAGHRIB),
+            Baris("Isya", j[WaktuSholat.ISYA], WaktuSholat.ISYA, Ikon.ISYA),
+        )
+    }.orEmpty()
+    val aktif = when (fase) {
+        is FaseLayar.Adzan -> daftar.indexOfFirst { it.kunci == fase.waktu }
+        is FaseLayar.Iqomah -> daftar.indexOfFirst { it.kunci == fase.waktu }
+        else -> daftar.indexOfLast { !it.waktu.toInstant().isAfter(s.sekarang) }.let { if (it < 0) daftar.lastIndex else it }
+    }
+
+    // Menu tersembunyi, sama dengan Template 1.
+    var menu by remember { mutableStateOf(false) }
+    val fokusLayar = remember { FocusRequester() }
+    val fokusMenu = remember { FocusRequester() }
+    LaunchedEffect(menu) {
+        if (menu) {
+            fokusMenu.requestFocus()
+            delay(10_000L)
+            menu = false
+        } else {
+            fokusLayar.requestFocus()
+        }
+    }
+    BackHandler(enabled = menu) { menu = false }
+    val tombolBuka = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Menu, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+
+    val event = teksEvent(s, lokal.toLocalDate())
+    val teksEmas = when (fase) {
+        is FaseLayar.Normal -> {
+            val hitung = "${nama(fase.berikutnya)} - ${hitungMundur(fase.sisa)}"
+            // Bila ada event, bilah emas berganti antara countdown sholat dan countdown event tiap 8 detik.
+            if (event != null && (s.sekarang.epochSecond / 8) % 2 == 1L) event else hitung
+        }
+        is FaseLayar.Menjelang -> event ?: "${nama(fase.berikutnya)} - ${hitungMundur(fase.sisa)}"
+        is FaseLayar.Adzan -> event ?: "Waktu ${nama(fase.waktu)}"
+        is FaseLayar.Iqomah -> event ?: "Waktu ${nama(fase.waktu)}"
+        else -> event.orEmpty()
+    }
+    val (isiHadist, sumberHadist) = hadistTampil(s)
+    val teksHadist = "“$isiHadist”" + if (sumberHadist.isNotBlank()) "\n($sumberHadist)" else ""
+    val ukuranHadist = when {
+        teksHadist.length <= 90 -> 40
+        teksHadist.length <= 180 -> 32
+        teksHadist.length <= 320 -> 26
+        else -> 21
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .focusRequester(fokusLayar)
+            .onKeyEvent { e ->
+                if (!menu && e.key in tombolBuka) {
+                    if (e.type == KeyEventType.KeyUp) menu = true
+                    true
+                } else false
+            }
+            .focusable(),
+    ) {
+        Box(Modifier.fillMaxSize().then(geser).scale(1.015f).background(p.sisi)) {
+            // Header: nama masjid
+            Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(150.dp).background(Color.Black).clipToBounds()) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Huruf(masjid.name.uppercase(), if (masjid.name.length > 30) 44 else 58, warna = EMAS_KANAN, tebal = FontWeight.Black, rata = TextAlign.Center)
+                    Huruf(
+                        listOf(masjid.address, masjid.city).filter { it.isNotBlank() }.joinToString(", "),
+                        26, warna = EMAS_KANAN, rata = TextAlign.Center,
+                    )
+                }
+            }
+
+            // Tengah: media di kiri, panel kanan
+            Row(Modifier.fillMaxSize().padding(top = 150.dp, bottom = 278.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                    // Template 2 hanya menampilkan gambar (tanpa judul dan isi pengumuman).
+                    LatarMedia(s, p)
+                    if (fase is FaseLayar.Menjelang) {
+                        Column(
+                            Modifier.fillMaxSize().background(p.sisi.copy(alpha = 0.94f)).padding(48.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Huruf("Adzan ${nama(fase.berikutnya)} dalam", 56, tebal = FontWeight.Medium, rata = TextAlign.Center, baris = 2)
+                            Huruf(hitungMundur(fase.sisa), 170, warna = Color(0xFFF8E58F), tebal = FontWeight.Black, rata = TextAlign.Center)
+                        }
+                    }
+                }
+                Column(Modifier.width(420.dp).fillMaxHeight()) {
+                    Column(
+                        Modifier.fillMaxWidth().height(140.dp).background(Brush.horizontalGradient(listOf(p.sisiGelap, p.sisi))),
+                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Huruf(lokal.format(formatJam), 100, tebal = FontWeight.Black)
+                        Huruf(
+                            listOfNotNull(lokal.format(formatTanggal), s.hijriah?.teks()).joinToString("  |  "),
+                            if ((s.hijriah?.namaBulan?.length ?: 0) > 12) 15 else 17, tebal = FontWeight.Bold,
+                        )
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(60.dp).background(Brush.horizontalGradient(listOf(EMAS_KIRI, EMAS_KANAN))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Huruf(teksEmas, 32, warna = BIRU_TUA_TEKS, tebal = FontWeight.Bold, rata = TextAlign.Center)
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black).clipToBounds()) {
+                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            key(teksHadist) {
+                                Huruf(teksHadist, ukuranHadist, warna = EMAS_KANAN, tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 12)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bawah: kartu jadwal atau banner iqomah, lalu running text
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                Box(
+                    Modifier.fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(p.sisi, p.sisiGelap))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (fase) {
+                        is FaseLayar.Adzan, is FaseLayar.Iqomah -> {
+                            val waktu = if (fase is FaseLayar.Adzan) fase.waktu else (fase as FaseLayar.Iqomah).waktu
+                            val sisa = if (fase is FaseLayar.Adzan) fase.sisaIqomah else (fase as FaseLayar.Iqomah).sisa
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Huruf("Waktu ${nama(waktu)} telah masuk", 44, tebal = FontWeight.Medium, rata = TextAlign.Center)
+                                Huruf("Iqomah ${hitungMundur(sisa)}", 88, warna = Color(0xFFF8E58F), tebal = FontWeight.Black, rata = TextAlign.Center)
+                            }
+                        }
+                        else -> Row(
+                            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            daftar.forEachIndexed { i, b -> KartuWaktu2(b, i == aktif, p, Modifier.weight(1f).fillMaxHeight()) }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF1E1E1E)).clipToBounds(), contentAlignment = Alignment.CenterStart) {
+                    val pesan = s.data.config.runningText.ifBlank { "Selamat datang di ${masjid.name}" }
+                    Text(
+                        List(4) { pesan }.joinToString(" - "),
+                        color = Color.White, fontSize = 31.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 0, repeatDelayMillis = 0, velocity = 60.dp),
+                    )
+                }
+            }
+        }
+
+        if (menu) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 140.dp)
+                    .background(Color(0xE6000000), RoundedCornerShape(24.dp)).padding(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Button(onClick = onPengaturan, modifier = Modifier.focusRequester(fokusMenu)) { Text("Pengaturan", fontSize = 28.sp) }
+                Button(onClick = onTerima) { Text("Terima file", fontSize = 28.sp) }
+                Button(onClick = onMulaiServer) { Text("Mulai Server Media", fontSize = 28.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KartuWaktu2(b: Baris, aktif: Boolean, p: Palet, modifier: Modifier) {
+    val warna = if (aktif) Color(0xFFF8E58F) else Color.White
+    val bentuk = RoundedCornerShape(18.dp)
+    Column(
+        modifier.background(if (aktif) p.kartuAktif else p.kartu, bentuk).border(2.dp, EMAS_KIRI, bentuk),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IkonWaktu(b.ikon, warna, Modifier.size(38.dp))
+            Huruf(b.label, 30, warna = warna)
+        }
+        Text(b.waktu.format(formatJam), color = warna, fontSize = 68.sp, lineHeight = 74.sp, fontWeight = FontWeight.Black, maxLines = 1)
+    }
 }

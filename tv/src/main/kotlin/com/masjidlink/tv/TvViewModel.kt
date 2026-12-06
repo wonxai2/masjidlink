@@ -42,6 +42,7 @@ data class Data(
     val config: DisplayConfig = DisplayConfig(),
     val pengumuman: List<Announcement> = emptyList(),
     val media: List<MediaItem> = emptyList(),
+    val hadist: List<Hadist> = emptyList(),
     val galat: String? = null,
 )
 
@@ -110,8 +111,11 @@ class TvViewModel @Inject constructor(
             repo.amatiConfig(masjid.id),
             repo.amatiPengumuman(masjid.id, sejak),
             repo.amatiMedia(masjid.id, sejak),
+            repo.amatiHadist(masjid.id).catch { emit(emptyList()) },
             detakPerangkat(uid, masjid.id),
-        ) { config, pengumuman, media, _ -> Data(uid, masjid, config, pengumuman, media) }
+        ) { config, pengumuman, media, hadist, _ ->
+            Data(uid, masjid, config, pengumuman, media, hadist.filter { it.aktif })
+        }
     }
 
     /** Melaporkan keberadaan perangkat ke Firestore paling sering tiap 6 jam (21600 detik). */

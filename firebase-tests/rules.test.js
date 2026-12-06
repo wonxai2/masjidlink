@@ -248,3 +248,105 @@ describe('daftar pengurus', () => {
   test('pengurus menghapus entri pengurus', () =>
     assertSucceeds(deleteDoc(doc(as('adminA'), 'masjids/A/pengurus/adminA'))));
 });
+
+describe('update aplikasi TV (app_config/tv_update)', () => {
+  const EMAIL_SUPER = 'aq.wonx@gmail.com';
+  const superadmin = (email = EMAIL_SUPER, verified = true, provider = 'password') =>
+    akun('super', email, verified, provider);
+  const ref = (db) => doc(db, 'app_config/tv_update');
+  const updateTv = (extra = {}) => ({
+    linkDrive: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view?usp=sharing',
+    versionCode: 2, versionName: '1.1.0', sha256: 'a'.repeat(64), catatan: 'Perbaikan',
+    updatedBy: 'super', updatedAt: serverTimestamp(), ...extra,
+  });
+  const siapkan = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(ref(ctx.firestore()), { ...updateTv(), updatedAt: new Date() });
+    });
+
+  // Penulisan oleh superadmin
+  test('superadmin menyimpan update', () => assertSucceeds(setDoc(ref(superadmin()), updateTv())));
+  test('superadmin memperbarui update yang sudah ada', async () => {
+    await siapkan();
+    await assertSucceeds(setDoc(ref(superadmin()), updateTv({ versionCode: 3 })));
+  });
+  test('email superadmin huruf besar diterima', () =>
+    assertSucceeds(setDoc(ref(superadmin('AQ.Wonx@Gmail.com')), updateTv())));
+  test('tanpa sha256 (string kosong) dan tanpa nama versi diterima', () =>
+    assertSucceeds(setDoc(ref(superadmin()), updateTv({ sha256: '', versionName: '' }))));
+  test('superadmin menghapus update', async () => {
+    await siapkan();
+    await assertSucceeds(deleteDoc(ref(superadmin())));
+  });
+
+  // Siapa yang tidak boleh menulis
+  test('pengurus masjid biasa ditolak', () =>
+    assertFails(setDoc(ref(akun('super', 'admina@mail.com')), updateTv())));
+  test('email mirip ditolak', async () => {
+    await assertFails(setDoc(ref(superadmin('aq.wonx2@gmail.com')), updateTv()));
+    await assertFails(setDoc(ref(superadmin('aq.wonx@gmail.com.evil.com')), updateTv()));
+  });
+  test('email superadmin belum terverifikasi ditolak', () =>
+    assertFails(setDoc(ref(superadmin(EMAIL_SUPER, false)), updateTv())));
+  test('akun anonim ber-email superadmin ditolak', () =>
+    assertFails(setDoc(ref(superadmin(EMAIL_SUPER, true, 'anonymous')), updateTv())));
+  test('TV (akun anonim) tidak bisa menulis', () => assertFails(setDoc(ref(tv()), updateTv())));
+  test('tanpa login tidak bisa menulis', () =>
+    assertFails(setDoc(ref(env.unauthenticatedContext().firestore()), updateTv())));
+  test('pengurus biasa tidak bisa menghapus', async () => {
+    await siapkan();
+    await assertFails(deleteDoc(ref(akun('adminA', 'admina@mail.com'))));
+  });
+  test('TV tidak bisa menghapus', async () => {
+    await siapkan();
+    await assertFails(deleteDoc(ref(tv())));
+  });
+
+  // Pembacaan
+  test('TV (akun anonim) membaca update', async () => {
+    await siapkan();
+    await assertSucceeds(getDoc(ref(tv())));
+  });
+  test('superadmin membaca update', async () => {
+    await siapkan();
+    await assertSucceeds(getDoc(ref(superadmin())));
+  });
+  test('tanpa login tidak bisa membaca', async () => {
+    await siapkan();
+    await assertFails(getDoc(ref(env.unauthenticatedContext().firestore())));
+  });
+
+  // Validasi isi dokumen
+  test('link bukan Google Drive ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ linkDrive: 'https://example.com/app.apk' }))));
+  test('link Drive tanpa https ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ linkDrive: 'http://drive.google.com/file/d/1AbCdEfGhIjKlMn/view' }))));
+  test('host menyerupai Drive ditolak', async () => {
+    await assertFails(setDoc(ref(superadmin()), updateTv({ linkDrive: 'https://drive.google.com.evil.com/file/d/1AbCdEfGhIjKlMn' })));
+    await assertFails(setDoc(ref(superadmin()), updateTv({ linkDrive: 'https://drive.google.com@evil.com/file/d/1AbCdEfGhIjKlMn' })));
+  });
+  test('link terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ linkDrive: 'https://drive.google.com/' + 'x'.repeat(500) }))));
+  test('kode versi 0 ditolak', () => assertFails(setDoc(ref(superadmin()), updateTv({ versionCode: 0 }))));
+  test('kode versi negatif ditolak', () => assertFails(setDoc(ref(superadmin()), updateTv({ versionCode: -1 }))));
+  test('kode versi bukan bilangan bulat ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ versionCode: 1.5 }))));
+  test('kode versi berupa teks ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ versionCode: '2' }))));
+  test('nama versi terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ versionName: 'x'.repeat(31) }))));
+  test('sha256 lebih dari 64 karakter ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ sha256: 'a'.repeat(65) }))));
+  test('catatan terlalu panjang ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ catatan: 'x'.repeat(301) }))));
+  test('field tambahan ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ rahasia: 'x' }))));
+  test('field wajib hilang ditolak', () => {
+    const { linkDrive, ...tanpa } = updateTv();
+    return assertFails(setDoc(ref(superadmin()), tanpa));
+  });
+  test('updatedBy palsu ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ updatedBy: 'orangLain' }))));
+  test('updatedAt palsu ditolak', () =>
+    assertFails(setDoc(ref(superadmin()), updateTv({ updatedAt: new Date('2020-01-01') }))));
+});

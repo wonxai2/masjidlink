@@ -74,8 +74,17 @@ data class DisplayConfig(
     val pesanSholat: String = PESAN_SHOLAT_BAWAAN,
     /** ID media yang dipakai sebagai latar bawaan TV; kosong = gambar bawaan aplikasi. */
     val latarMediaId: String = "",
+    /** Template layar TV: [TEMPLATE_1] (tampilan lama) atau [TEMPLATE_2]. */
+    val template: String = TEMPLATE_1,
+    /** Nama event yang dihitung mundur di TV (misalnya "Ramadhan"); kosong = tidak ada event. */
+    val eventNama: String = "",
+    /** Tanggal event format ISO yyyy-MM-dd (zona waktu masjid); kosong = tidak ada event. */
+    val eventTanggal: String = "",
 ) {
     companion object {
+        const val TEMPLATE_1 = "1"
+        const val TEMPLATE_2 = "2"
+        val SEMUA_TEMPLATE = listOf(TEMPLATE_1, TEMPLATE_2)
         const val PESAN_SHOLAT_BAWAAN =
             "Harap Jamaah mematikan handphone agar tidak mengganggu ke-khusyu-an sholat"
         const val TEMA_HIJAU = "hijau"
@@ -96,6 +105,17 @@ data class Announcement(
 ) {
     fun aktifPada(now: Instant) = !now.isBefore(startAt) && now.isBefore(endAt)
 }
+
+/** Hadist atau ayat yang ditampilkan bergiliran di TV (Template 2). */
+data class Hadist(
+    val id: String = "",
+    /** Isi hadist/ayat, tanpa sumber. */
+    val teks: String = "",
+    /** Sumber, misalnya "QS. Ar-Ra'd: 28" atau "HR. Bukhari". */
+    val sumber: String = "",
+    val aktif: Boolean = true,
+    val urutan: Int = 0,
+)
 
 enum class TipeMedia { IMAGE, VIDEO }
 
@@ -154,6 +174,36 @@ data class Undangan(
     val createdAt: Instant? = null,
 ) {
     val id: String get() = "${masjidId}_$email"
+}
+
+/**
+ * Konfigurasi update aplikasi TV (dokumen global app_config/tv_update). Hanya superadmin yang menulis;
+ * TV membaca lalu mengunduh APK dari [linkDrive] bila [versionCode] lebih baru dari versi terpasang.
+ */
+data class UpdateTv(
+    val linkDrive: String = "",
+    val versionCode: Long = 0,
+    val versionName: String = "",
+    /** SHA-256 APK (hex, opsional) untuk memastikan berkas yang diunduh utuh dan tidak tertukar. */
+    val sha256: String = "",
+    val catatan: String = "",
+    val updatedBy: String = "",
+    val updatedAt: Instant? = null,
+) {
+    val aktif: Boolean get() = linkDrive.isNotBlank() && versionCode > 0
+
+    companion object {
+        const val EMAIL_SUPERADMIN = "aq.wonx@gmail.com"
+
+        /** Mengubah tautan berbagi Google Drive menjadi tautan unduh langsung; null bila bukan tautan Drive. */
+        fun tautanUnduh(link: String): String? {
+            val t = link.trim()
+            val id = Regex("""drive\.google\.com/file/d/([A-Za-z0-9_-]{10,})""").find(t)?.groupValues?.get(1)
+                ?: Regex("""drive\.google\.com/(?:open|uc)\?(?:.*&)?id=([A-Za-z0-9_-]{10,})""").find(t)?.groupValues?.get(1)
+                ?: return null
+            return "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
+        }
+    }
 }
 
 data class Message(

@@ -69,6 +69,7 @@ object PengaturanLogic {
     const val MENJELANG_MAKS = 60
     const val RUNNING_TEXT_MAKS = 500
     const val PESAN_SHOLAT_MAKS = 200
+    const val EVENT_NAMA_MAKS = 60
 
     private val FORMAT_JAM = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -89,6 +90,11 @@ object PengaturanLogic {
             c.pesanSholat.length > PESAN_SHOLAT_MAKS ->
                 "Pesan saat sholat terlalu panjang (${c.pesanSholat.length} dari $PESAN_SHOLAT_MAKS huruf)."
             c.tema !in DisplayConfig.SEMUA_TEMA -> "Tema tidak dikenal."
+            c.template !in DisplayConfig.SEMUA_TEMPLATE -> "Template tidak dikenal."
+            c.eventNama.length > EVENT_NAMA_MAKS ->
+                "Nama event terlalu panjang (${c.eventNama.length} dari $EVENT_NAMA_MAKS huruf)."
+            c.eventTanggal.isNotBlank() && runCatching { LocalDate.parse(c.eventTanggal.trim()) }.isFailure ->
+                "Tanggal event harus berformat tahun-bulan-hari, misalnya 2027-02-08."
             else -> null
         }
     }

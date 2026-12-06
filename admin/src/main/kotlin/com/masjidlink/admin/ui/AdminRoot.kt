@@ -182,7 +182,27 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                 onPengaturan = { nav.navigate("pengaturan") },
                 onPengumuman = { nav.navigate("pengumuman") },
                 onLatarTv = { nav.navigate("latar") },
+                onHadist = { nav.navigate("hadist") },
+                superadmin = UpdateTvLogic.superadmin(m.pengguna?.email, m.pengguna?.emailTerverifikasi == true),
+                onUpdateTv = { nav.navigate("update_tv") },
                 onKeluar = onKeluar,
+            )
+        }
+        composable("update_tv") {
+            val vm: UpdateTvViewModel = hiltViewModel()
+            val s by vm.ui.collectAsState()
+            UpdateTvScreen(
+                state = s, onSimpan = vm::simpan,
+                onTutupPesan = vm::hapusPesan, onKembali = { vm.hapusPesan(); nav.popBackStack() },
+            )
+        }
+        composable("hadist") {
+            val vm: HadistViewModel = hiltViewModel()
+            val s by vm.ui.collectAsState()
+            LaunchedEffect(masjid.id) { vm.muat(masjid.id) }
+            HadistScreen(
+                state = s, onSimpan = vm::simpan, onHapus = vm::hapus,
+                onTutupPesan = vm::hapusPesan, onKembali = { vm.hapusPesan(); nav.popBackStack() },
             )
         }
         composable("latar") {
@@ -277,7 +297,8 @@ private fun DaftarUndangan(
 private fun Beranda(
     namaMasjid: String, email: String, galat: String?, info: String?, onTutupPesan: () -> Unit,
     onProfil: () -> Unit, onPengurus: () -> Unit, onPairing: () -> Unit,
-    onPengaturan: () -> Unit, onPengumuman: () -> Unit, onLatarTv: () -> Unit, onKeluar: () -> Unit,
+    onPengaturan: () -> Unit, onPengumuman: () -> Unit, onLatarTv: () -> Unit, onHadist: () -> Unit,
+    superadmin: Boolean, onUpdateTv: () -> Unit, onKeluar: () -> Unit,
 ) {
     Halaman(namaMasjid, Modifier.fillMaxSize()) {
         Text("Masuk sebagai $email", style = MaterialTheme.typography.bodyMedium)
@@ -285,9 +306,11 @@ private fun Beranda(
         TombolBesar("Pengaturan TV dan Jadwal", onPengaturan)
         TombolBesar("Pengumuman", onPengumuman)
         TombolBesar("Gambar Latar TV", onLatarTv)
+        TombolBesar("Hadist dan Ayat", onHadist)
         TombolBesar("Pairing dan Status TV", onPairing)
         TombolBesar("Pengurus", onPengurus)
         TombolBesar("Profil Masjid", onProfil)
+        if (superadmin) TombolBesar("Update Aplikasi TV (Superadmin)", onUpdateTv)
         TombolSekunder("Keluar dari akun", onKeluar)
     }
 }

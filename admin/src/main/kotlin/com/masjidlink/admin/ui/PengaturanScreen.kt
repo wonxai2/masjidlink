@@ -120,6 +120,38 @@ fun PengaturanScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Text("Template tampilan TV", style = MaterialTheme.typography.titleMedium)
+        Text("Template 1 adalah tampilan lama (jadwal di sisi kiri). Template 2 memakai header nama masjid di atas, jam dan hadist di kanan, dan jadwal di bawah.", style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                DisplayConfig.TEMPLATE_1 to "Template 1",
+                DisplayConfig.TEMPLATE_2 to "Template 2",
+            ).forEach { (kode, nama) ->
+                FilterChip(
+                    selected = c.template == kode, onClick = { c = c.copy(template = kode) },
+                    label = { Text(nama, style = MaterialTheme.typography.titleMedium) },
+                )
+            }
+        }
+
+        Text("Countdown event", style = MaterialTheme.typography.titleMedium)
+        Text("Contoh: Ramadhan. TV (Template 2) menampilkan hitungan hari menuju tanggal event. Kosongkan untuk menonaktifkan.", style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = c.eventNama,
+            onValueChange = { c = c.copy(eventNama = it.take(PengaturanLogic.EVENT_NAMA_MAKS)) },
+            label = { Text("Nama event") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = c.eventTanggal,
+            onValueChange = { c = c.copy(eventTanggal = it.take(10)) },
+            label = { Text("Tanggal event (tahun-bulan-hari)") },
+            supportingText = { Text("Format 2027-02-08. Kosongkan bila tidak ada event.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         Text("Tema warna", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(

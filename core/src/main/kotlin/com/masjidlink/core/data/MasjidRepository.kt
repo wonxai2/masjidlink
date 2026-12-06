@@ -62,6 +62,11 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
             .whereGreaterThan("endAt", sejak.keTimestamp()).orderBy("endAt").limit(20)
             .amati().map { d -> d.map { it.keAnnouncement() }.sortedByDescending { it.priority } }
 
+    /** Semua hadist masjid, terurut menurut [Hadist.urutan]. */
+    fun amatiHadist(id: String): Flow<List<Hadist>> =
+        masjid(id).collection("hadiths").limit(100)
+            .amati().map { d -> d.map { it.keHadist() }.sortedBy { it.urutan } }
+
     fun amatiMedia(id: String, sejak: Instant): Flow<List<MediaItem>> =
         masjid(id).collection("media")
             .whereGreaterThan("endAt", sejak.keTimestamp()).orderBy("endAt").limit(50)
@@ -137,6 +142,16 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
 
     fun hapusPengumuman(id: String, announcementId: String, onError: (Exception) -> Unit) {
         masjid(id).collection("announcements").document(announcementId).delete().addOnFailureListener(onError)
+    }
+
+    fun simpanHadist(id: String, h: Hadist, onError: (Exception) -> Unit) {
+        val col = masjid(id).collection("hadiths")
+        val ref = if (h.id.isBlank()) col.document() else col.document(h.id)
+        ref.set(h.keMap()).addOnFailureListener(onError)
+    }
+
+    fun hapusHadist(id: String, hadistId: String, onError: (Exception) -> Unit) {
+        masjid(id).collection("hadiths").document(hadistId).delete().addOnFailureListener(onError)
     }
 
     fun simpanMedia(id: String, m: MediaItem, onError: (Exception) -> Unit) {
@@ -232,6 +247,22 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
             mapOf(
                 "name" to d.name, "lastSeenAt" to FieldValue.serverTimestamp(),
                 "freeBytes" to d.freeBytes, "appVersion" to d.appVersion,
+            ),
+        ).addOnFailureListener(onError)
+    }
+
+    /** Dokumen global update aplikasi TV; dibaca TV dan superadmin. */
+    fun amatiUpdateTv(): Flow<UpdateTv> =
+        db.collection("app_config").document("tv_update").amati().map { it.keUpdateTv() }
+
+    /** Hanya superadmin yang diterima server (lihat firestore.rules); penolakan dilaporkan lewat [onError]. */
+    fun simpanUpdateTv(u: UpdateTv, oleh: String, onError: (Exception) -> Unit) {
+        db.collection("app_config").document("tv_update").set(
+            mapOf(
+                "linkDrive" to u.linkDrive.trim(), "versionCode" to u.versionCode,
+                "versionName" to u.versionName.trim(), "sha256" to u.sha256.trim().lowercase(),
+                "catatan" to u.catatan.trim(), "updatedBy" to oleh,
+                "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).addOnFailureListener(onError)
     }
