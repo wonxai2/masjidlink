@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query,
+  addDoc, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 
@@ -349,4 +349,111 @@ describe('update aplikasi TV (app_config/tv_update)', () => {
     assertFails(setDoc(ref(superadmin()), updateTv({ updatedBy: 'orangLain' }))));
   test('updatedAt palsu ditolak', () =>
     assertFails(setDoc(ref(superadmin()), updateTv({ updatedAt: new Date('2020-01-01') }))));
+});
+
+describe('monitoring superadmin (hanya baca)', () => {
+  const EMAIL_SUPER = 'aq.wonx@gmail.com';
+  const superadmin = (email = EMAIL_SUPER, verified = true, provider = 'password') =>
+    akun('super', email, verified, provider);
+  const biasa = () => akun('adminA', 'admina@mail.com');
+  const semuaPerangkat = (db) => getDocs(query(collectionGroup(db, 'devices'), limit(100)));
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'masjids/A/devices/tvA'), { name: 'TV A', lastSeenAt: new Date(), freeBytes: 1000, appVersion: '1.0' });
+      await setDoc(doc(db, 'masjids/B/devices/tvB'), { name: 'TV B', lastSeenAt: new Date(), freeBytes: 2000, appVersion: '1.1' });
+      await setDoc(doc(db, 'masjids/A/receivers/tvA'), { host: '192.168.1.5', port: 8080, token: 'rahasia', updatedAt: new Date() });
+      await setDoc(doc(db, 'masjids/A/pengurus/adminA'), { email: 'admina@mail.com', nama: 'Admin A', joinedAt: new Date() });
+      await setDoc(doc(db, 'masjids/A/config/display'), { durasiSholatMenit: 10, runningText: 'Halo' });
+      await setDoc(doc(db, 'masjids/A/announcements/p1'), { title: 'Kajian', body: 'x', priority: 1 });
+      await setDoc(doc(db, 'masjids/A/media/m1'), { fileName: 'a.jpg', type: 'image', sizeBytes: 1, sha256: '' });
+      await setDoc(doc(db, 'invites/A_calon@mail.com'), {
+        masjidId: 'A', masjidName: 'Masjid', email: 'calon@mail.com', invitedBy: 'adminA', createdAt: new Date(),
+      });
+    });
+  });
+
+  // Yang boleh dibaca
+  test('superadmin membaca dokumen masjid mana pun', async () => {
+    await assertSucceeds(getDoc(doc(superadmin(), 'masjids/A')));
+    await assertSucceeds(getDoc(doc(superadmin(), 'masjids/B')));
+  });
+  test('superadmin membaca daftar masjid urut nama dengan limit', () =>
+    assertSucceeds(getDocs(query(collection(superadmin(), 'masjids'), orderBy('name'), limit(50)))));
+  test('superadmin membaca collection group devices', async () => {
+    const snap = await assertSucceeds(semuaPerangkat(superadmin()));
+    if (snap.size !== 2) throw new Error('diharapkan 2 perangkat, dapat ' + snap.size);
+  });
+  test('superadmin email huruf besar tetap dianggap superadmin', () =>
+    assertSucceeds(semuaPerangkat(superadmin('AQ.Wonx@Gmail.com'))));
+
+  // Superadmin tidak boleh menulis apa pun
+  test('superadmin tidak mengubah masjid', () =>
+    assertFails(updateDoc(doc(superadmin(), 'masjids/A'), { name: 'Dibajak' })));
+  test('superadmin tidak menghapus masjid', () => assertFails(deleteDoc(doc(superadmin(), 'masjids/A'))));
+  test('superadmin tidak membuat masjid atas nama masjid lain', () =>
+    assertFails(setDoc(doc(superadmin(), 'masjids/Z'), { ...masjid('orangLain', 'tvZ'), deviceUids: [] })));
+  test('superadmin tidak menulis dokumen perangkat', () =>
+    assertFails(setDoc(doc(superadmin(), 'masjids/A/devices/tvBaru'), laporan())));
+  test('superadmin tidak mengubah dokumen perangkat yang ada', () =>
+    assertFails(updateDoc(doc(superadmin(), 'masjids/A/devices/tvA'), { name: 'Dibajak' })));
+  test('superadmin tidak menghapus perangkat', () =>
+    assertFails(deleteDoc(doc(superadmin(), 'masjids/A/devices/tvA'))));
+  test('superadmin tidak menulis config', () =>
+    assertFails(setDoc(doc(superadmin(), 'masjids/A/config/display'), { durasiSholatMenit: 10, runningText: 'X', updatedAt: serverTimestamp() })));
+  test('superadmin tidak menambah dirinya ke adminUids', () =>
+    assertFails(updateDoc(doc(superadmin(), 'masjids/A'), { adminUids: arrayUnion('super') })));
+
+  // Superadmin tidak boleh membaca data sensitif
+  test('superadmin tidak membaca receivers', async () => {
+    await assertFails(getDoc(doc(superadmin(), 'masjids/A/receivers/tvA')));
+    await assertFails(getDocs(collection(superadmin(), 'masjids/A/receivers')));
+    await assertFails(getDocs(collectionGroup(superadmin(), 'receivers')));
+  });
+  test('superadmin tidak membaca pengurus', async () => {
+    await assertFails(getDoc(doc(superadmin(), 'masjids/A/pengurus/adminA')));
+    await assertFails(getDocs(collection(superadmin(), 'masjids/A/pengurus')));
+    await assertFails(getDocs(collectionGroup(superadmin(), 'pengurus')));
+  });
+  test('superadmin tidak membaca invites', async () => {
+    await assertFails(getDoc(doc(superadmin(), 'invites/A_calon@mail.com')));
+    await assertFails(getDocs(collection(superadmin(), 'invites')));
+  });
+  test('superadmin tidak membaca config, pengumuman, dan media', async () => {
+    await assertFails(getDoc(doc(superadmin(), 'masjids/A/config/display')));
+    await assertFails(getDoc(doc(superadmin(), 'masjids/A/announcements/p1')));
+    await assertFails(getDoc(doc(superadmin(), 'masjids/A/media/m1')));
+  });
+  test('superadmin tidak membaca messages', () => assertFails(getDoc(doc(superadmin(), 'messages/m1'))));
+
+  // Bukan superadmin
+  test('pengurus biasa tidak membaca masjid lain', () =>
+    assertFails(getDoc(doc(biasa(), 'masjids/B'))));
+  test('pengurus biasa tetap membaca masjidnya sendiri', () =>
+    assertSucceeds(getDoc(doc(biasa(), 'masjids/A'))));
+  test('pengurus biasa tidak membaca daftar semua masjid', () =>
+    assertFails(getDocs(query(collection(biasa(), 'masjids'), orderBy('name'), limit(50)))));
+  test('pengurus biasa tidak membaca collection group devices', () =>
+    assertFails(semuaPerangkat(biasa())));
+  test('pengurus biasa tetap membaca devices masjidnya lewat path biasa', () =>
+    assertSucceeds(getDocs(collection(biasa(), 'masjids/A/devices'))));
+  test('TV (akun anonim) tidak membaca collection group devices', () =>
+    assertFails(semuaPerangkat(tv())));
+  test('tanpa login tidak membaca collection group devices', () =>
+    assertFails(semuaPerangkat(env.unauthenticatedContext().firestore())));
+
+  // Email tidak terverifikasi / mirip / anonim tidak dianggap superadmin
+  test('email superadmin belum terverifikasi tidak dianggap superadmin', async () => {
+    await assertFails(getDoc(doc(superadmin(EMAIL_SUPER, false), 'masjids/B')));
+    await assertFails(semuaPerangkat(superadmin(EMAIL_SUPER, false)));
+  });
+  test('email mirip tidak dianggap superadmin', async () => {
+    await assertFails(getDoc(doc(superadmin('aq.wonx2@gmail.com'), 'masjids/B')));
+    await assertFails(semuaPerangkat(superadmin('aq.wonx@gmail.com.evil.com')));
+  });
+  test('akun anonim ber-email superadmin tidak dianggap superadmin', async () => {
+    await assertFails(getDoc(doc(superadmin(EMAIL_SUPER, true, 'anonymous'), 'masjids/B')));
+    await assertFails(semuaPerangkat(superadmin(EMAIL_SUPER, true, 'anonymous')));
+  });
 });

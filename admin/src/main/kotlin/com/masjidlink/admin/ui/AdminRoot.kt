@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,7 +112,7 @@ private fun idKlienGoogle(context: Context): String? {
 }
 
 @Composable
-private fun Pemuat(keterangan: String) {
+internal fun Pemuat(keterangan: String) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         CircularProgressIndicator()
         Text(keterangan, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge)
@@ -132,6 +136,7 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
 
     var lokasiGps by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var mencariLokasi by remember { mutableStateOf(false) }
+    var lihatMonitoring by remember { mutableStateOf(false) }
 
     fun cariLokasi() {
         mencariLokasi = true
@@ -154,6 +159,13 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
 
     val masjid = m.masjid
     if (masjid == null) {
+        val superadminTanpaMasjid = UpdateTvLogic.superadmin(m.pengguna?.email, m.pengguna?.emailTerverifikasi == true)
+        if (lihatMonitoring && superadminTanpaMasjid) {
+            val vm: MonitoringViewModel = hiltViewModel()
+            val s by vm.ui.collectAsState()
+            MonitoringScreen(state = s, onTutupPesan = vm::hapusPesan, onKembali = { lihatMonitoring = false })
+            return
+        }
         Column(Modifier.fillMaxSize()) {
             if (m.undangan.isNotEmpty()) {
                 DaftarUndangan(m.undangan, m.sibuk, masjidVm::terimaUndangan, masjidVm::tolakUndangan)
@@ -165,6 +177,11 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                     onSimpan = masjidVm::buatMasjid, onTutupPesan = masjidVm::hapusPesan,
                     onKembali = null,
                 )
+            }
+            if (superadminTanpaMasjid) {
+                TextButton(onClick = { lihatMonitoring = true }, Modifier.padding(horizontal = 12.dp)) {
+                    Text("Monitoring Masjid (Superadmin)")
+                }
             }
             TextButton(onClick = onKeluar, Modifier.padding(horizontal = 12.dp)) { Text("Keluar dari akun") }
         }
@@ -185,7 +202,16 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                 onHadist = { nav.navigate("hadist") },
                 superadmin = UpdateTvLogic.superadmin(m.pengguna?.email, m.pengguna?.emailTerverifikasi == true),
                 onUpdateTv = { nav.navigate("update_tv") },
+                onMonitoring = { nav.navigate("monitoring") },
                 onKeluar = onKeluar,
+            )
+        }
+        composable("monitoring") {
+            val vm: MonitoringViewModel = hiltViewModel()
+            val s by vm.ui.collectAsState()
+            MonitoringScreen(
+                state = s, onTutupPesan = vm::hapusPesan,
+                onKembali = { vm.hapusPesan(); nav.popBackStack() },
             )
         }
         composable("update_tv") {
@@ -298,19 +324,48 @@ private fun Beranda(
     namaMasjid: String, email: String, galat: String?, info: String?, onTutupPesan: () -> Unit,
     onProfil: () -> Unit, onPengurus: () -> Unit, onPairing: () -> Unit,
     onPengaturan: () -> Unit, onPengumuman: () -> Unit, onLatarTv: () -> Unit, onHadist: () -> Unit,
-    superadmin: Boolean, onUpdateTv: () -> Unit, onKeluar: () -> Unit,
+    superadmin: Boolean, onUpdateTv: () -> Unit, onMonitoring: () -> Unit, onKeluar: () -> Unit,
 ) {
     Halaman(namaMasjid, Modifier.fillMaxSize()) {
-        Text("Masuk sebagai $email", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Masuk sebagai $email",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         BannerPesan(galat, info, onTutupPesan)
-        TombolBesar("Pengaturan TV dan Jadwal", onPengaturan)
-        TombolBesar("Pengumuman", onPengumuman)
-        TombolBesar("Gambar Latar TV", onLatarTv)
-        TombolBesar("Hadist dan Ayat", onHadist)
-        TombolBesar("Pairing dan Status TV", onPairing)
-        TombolBesar("Pengurus", onPengurus)
-        TombolBesar("Profil Masjid", onProfil)
-        if (superadmin) TombolBesar("Update Aplikasi TV (Superadmin)", onUpdateTv)
+        GrupMenu {
+            TombolBesar("Pengaturan TV dan Jadwal", onPengaturan)
+            TombolBesar("Pengumuman", onPengumuman)
+            TombolBesar("Gambar Latar TV", onLatarTv)
+            TombolBesar("Hadist dan Ayat", onHadist)
+        }
+        GrupMenu {
+            TombolSekunder("Pairing dan Status TV", onPairing)
+            TombolSekunder("Pengurus", onPengurus)
+            TombolSekunder("Profil Masjid", onProfil)
+        }
+        if (superadmin) {
+            GrupMenu(warna = MaterialTheme.colorScheme.tertiaryContainer) {
+                TombolSekunder("Update Aplikasi TV (Superadmin)", onUpdateTv)
+                TombolSekunder("Monitoring Masjid (Superadmin)", onMonitoring)
+            }
+        }
         TombolSekunder("Keluar dari akun", onKeluar)
+    }
+}
+
+/** Kartu pembungkus sekelompok menu agar Beranda tidak berupa tumpukan tombol yang seragam. */
+@Composable
+private fun GrupMenu(
+    warna: Color = MaterialTheme.colorScheme.surface,
+    isi: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = warna),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = isi)
     }
 }

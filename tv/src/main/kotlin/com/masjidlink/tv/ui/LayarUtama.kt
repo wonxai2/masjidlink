@@ -45,6 +45,7 @@ import androidx.tv.material3.Text
 import com.masjidlink.core.model.DisplayConfig
 import com.masjidlink.core.model.WaktuSholat
 import com.masjidlink.core.prayer.FaseLayar
+import com.masjidlink.tv.BuildConfig
 import com.masjidlink.tv.R
 import com.masjidlink.tv.TvState
 import java.time.DayOfWeek
@@ -388,10 +389,15 @@ private fun LatarMedia(s: TvState, p: Palet) {
             indeks++
         }
     }
-    val milikPengumuman = pengumumanTampil(s)?.mediaId?.let { id -> s.media.firstOrNull { it.item.id == id } }
+    val aktifSekarang = pengumumanTampil(s)
+    val milikPengumuman = aktifSekarang?.mediaId?.let { id -> s.media.firstOrNull { it.item.id == id } }
+    // Pengumuman dengan tautan Google Photos didahulukan bila tidak punya berkas lokal.
+    val urlPengumuman = if (milikPengumuman == null) aktifSekarang?.imageUrl else null
     val tampil = milikPengumuman ?: giliran ?: latar
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.sisi, p.sisiGelap)))) {
-        if (tampil != null) {
+        if (urlPengumuman != null) {
+            key(urlPengumuman) { GambarUrl(urlPengumuman, Modifier.fillMaxSize(), ContentScale.Crop) }
+        } else if (tampil != null) {
             key(tampil.item.id) { Berkas(tampil, Modifier.fillMaxSize(), ContentScale.Crop) }
         } else {
             // Gambar bawaan bila belum ada foto/video yang diunggah.
@@ -595,28 +601,38 @@ private fun IsiLayar2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Uni
                     }
                 }
                 Column(Modifier.width(420.dp).fillMaxHeight()) {
-                    Column(
-                        Modifier.fillMaxWidth().height(140.dp).background(Brush.horizontalGradient(listOf(p.sisiGelap, p.sisi))),
-                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Huruf(lokal.format(formatJam), 100, tebal = FontWeight.Black)
-                        Huruf(
-                            listOfNotNull(lokal.format(formatTanggal), s.hijriah?.teks()).joinToString("  |  "),
-                            if ((s.hijriah?.namaBulan?.length ?: 0) > 12) 15 else 17, tebal = FontWeight.Bold,
-                        )
+                    // Atas: hadist (latar hitam #000000)
+                    Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF000000)).clipToBounds()) {
+                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            key(teksHadist) {
+                                Huruf(teksHadist, ukuranHadist, warna = EMAS_KANAN, tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 12)
+                            }
+                        }
                     }
+                    // Tengah: bilah emas countdown
                     Box(
                         Modifier.fillMaxWidth().height(60.dp).background(Brush.horizontalGradient(listOf(EMAS_KIRI, EMAS_KANAN))),
                         contentAlignment = Alignment.Center,
                     ) {
                         Huruf(teksEmas, 32, warna = BIRU_TUA_TEKS, tebal = FontWeight.Bold, rata = TextAlign.Center)
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black).clipToBounds()) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            key(teksHadist) {
-                                Huruf(teksHadist, ukuranHadist, warna = EMAS_KANAN, tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 12)
-                            }
+                    // Bawah: jam, tanggal, dan label versi aplikasi
+                    Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.horizontalGradient(listOf(p.sisiGelap, p.sisi)))) {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Huruf(lokal.format(formatJam), 100, tebal = FontWeight.Black)
+                            Huruf(
+                                listOfNotNull(lokal.format(formatTanggal), s.hijriah?.teks()).joinToString("  |  "),
+                                if ((s.hijriah?.namaBulan?.length ?: 0) > 12) 15 else 17, tebal = FontWeight.Bold,
+                            )
                         }
+                        Text(
+                            "v${BuildConfig.VERSION_NAME}",
+                            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 4.dp),
+                        )
                     }
                 }
             }
@@ -644,7 +660,7 @@ private fun IsiLayar2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Uni
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF1E1E1E)).clipToBounds(), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF000000)).clipToBounds(), contentAlignment = Alignment.CenterStart) {
                     val pesan = s.data.config.runningText.ifBlank { "Selamat datang di ${masjid.name}" }
                     Text(
                         List(4) { pesan }.joinToString(" - "),

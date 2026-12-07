@@ -1,11 +1,19 @@
 package com.masjidlink.admin.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +45,13 @@ fun TombolBesar(teks: String, onClick: () -> Unit, modifier: Modifier = Modifier
     Button(
         onClick = onClick,
         enabled = aktif,
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
         modifier = modifier.fillMaxWidth().heightIn(min = TINGGI_TOMBOL),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) { Text(teks, style = MaterialTheme.typography.titleMedium) }
@@ -47,6 +62,12 @@ fun TombolSekunder(teks: String, onClick: () -> Unit, modifier: Modifier = Modif
     OutlinedButton(
         onClick = onClick,
         enabled = aktif,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            1.5.dp,
+            if (aktif) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         modifier = modifier.fillMaxWidth().heightIn(min = TINGGI_TOMBOL),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) { Text(teks, style = MaterialTheme.typography.titleMedium) }
@@ -57,8 +78,12 @@ fun TombolBahaya(teks: String, onClick: () -> Unit, modifier: Modifier = Modifie
     Button(
         onClick = onClick,
         enabled = aktif,
+        shape = MaterialTheme.shapes.medium,
         modifier = modifier.heightIn(min = TINGGI_TOMBOL),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
     ) { Text(teks, style = MaterialTheme.typography.titleMedium) }
 }
 
@@ -78,6 +103,7 @@ fun KolomIsian(
         label = { Text(label) },
         supportingText = petunjuk?.let { { Text(it) } },
         singleLine = true,
+        shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         visualTransformation = tampilTeks,
         textStyle = MaterialTheme.typography.bodyLarge,
@@ -105,10 +131,18 @@ fun BannerPesan(galat: String?, info: String?, onTutup: () -> Unit) {
     val pesan = galat ?: info ?: return
     val warna = if (galat != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
     val warnaTeks = if (galat != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
-    Card(colors = CardDefaults.cardColors(containerColor = warna), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(pesan, color = warnaTeks, style = MaterialTheme.typography.bodyLarge)
-            TextButton(onClick = onTutup) { Text("Tutup", color = warnaTeks) }
+    val warnaAksen = if (galat != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Card(
+        colors = CardDefaults.cardColors(containerColor = warna),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(6.dp).fillMaxHeight().background(warnaAksen))
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(pesan, color = warnaTeks, style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = onTutup) { Text("Tutup", color = warnaTeks) }
+            }
         }
     }
 }
@@ -121,7 +155,7 @@ fun Halaman(judul: String, modifier: Modifier = Modifier, isi: @Composable () ->
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(judul, style = MaterialTheme.typography.headlineMedium)
+        Text(judul, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         isi()
     }
 }

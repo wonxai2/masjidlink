@@ -44,7 +44,7 @@ fun PengumumanScreen(
     state: PengumumanViewModel.UiState,
     onSimpan: (
         id: String, judul: String, isi: String, mulai: String, selesai: String, prioritas: Int,
-        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?,
+        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?, imageUrl: String?,
     ) -> Unit,
     onHapus: (Announcement) -> Unit,
     onTutupPesan: () -> Unit,
@@ -109,7 +109,7 @@ private fun FormPengumuman(
     awal: Announcement,
     state: PengumumanViewModel.UiState,
     sekarang: Instant,
-    onSimpan: (String, String, String, String, String, Int, String?, GambarDipilih?, TujuanTv?) -> Unit,
+    onSimpan: (String, String, String, String, String, Int, String?, GambarDipilih?, TujuanTv?, String?) -> Unit,
     onTutupPesan: () -> Unit,
     onBatal: () -> Unit,
     onSelesai: () -> Unit,
@@ -132,6 +132,8 @@ private fun FormPengumuman(
     var gambar by remember(awal.id) { mutableStateOf<GambarDipilih?>(null) }
     var tujuan by remember(awal.id) { mutableStateOf<TujuanTv?>(null) }
     var pesanLokal by remember { mutableStateOf<String?>(null) }
+    var modeUrl by remember(awal.id) { mutableStateOf(!awal.imageUrl.isNullOrBlank()) }
+    var urlGambar by remember(awal.id) { mutableStateOf(awal.imageUrl.orEmpty()) }
 
     val pemilih = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -187,7 +189,19 @@ private fun FormPengumuman(
         }
 
         Text("Gambar (opsional)", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!modeUrl) FilledTonalButton(onClick = {}, modifier = Modifier.weight(1f)) { Text("Upload gambar") }
+            else TextButton(onClick = { modeUrl = false }, modifier = Modifier.weight(1f)) { Text("Upload gambar") }
+            if (modeUrl) FilledTonalButton(onClick = {}, modifier = Modifier.weight(1f)) { Text("Link Google Photos") }
+            else TextButton(onClick = { modeUrl = true }, modifier = Modifier.weight(1f)) { Text("Link Google Photos") }
+        }
         pesanLokal?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        if (modeUrl) {
+            KolomIsian(
+                urlGambar, { urlGambar = it.take(500) }, "Link gambar Google Photos",
+                petunjuk = "Di Google Photos tekan Bagikan, salin tautan (https://photos.app.goo.gl/...). Album harus dibagikan lewat link. TV perlu terhubung internet.",
+            )
+        } else {
         val g = gambar
         val lama = mediaId?.let { state.media[it] }
         if (g != null) Text("Gambar dipilih: ${g.fileName} (${g.ukuranTeks()})", style = MaterialTheme.typography.bodyMedium)
@@ -217,6 +231,7 @@ private fun FormPengumuman(
             )
             TextButton(onClick = { g.file.delete(); gambar = null; tujuan = null }, enabled = !state.mengirim) { Text("Batalkan gambar") }
         }
+        }
         if (state.mengirim) {
             LinearProgressIndicator(progress = { state.progres }, modifier = Modifier.fillMaxWidth())
             Text("Mengirim gambar ke TV... ${(state.progres * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
@@ -225,7 +240,11 @@ private fun FormPengumuman(
         TombolBesar(if (state.mengirim) "Mengirim..." else "Simpan", {
             pesanLokal = null
             sudahKirim = true
-            onSimpan(awal.id, judul, isi, mulai, selesai, prioritas, mediaId, gambar, tujuan)
+            onSimpan(
+                awal.id, judul, isi, mulai, selesai, prioritas, mediaId,
+                if (modeUrl) null else gambar, if (modeUrl) null else tujuan,
+                if (modeUrl) urlGambar else null,
+            )
         }, aktif = !state.mengirim)
         TombolSekunder("Batal", { gambar?.file?.delete(); onBatal() }, aktif = !state.mengirim)
     }

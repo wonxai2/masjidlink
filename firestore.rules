@@ -54,7 +54,9 @@ service cloud.firestore {
 
     match /masjids/{masjidId} {
       allow read: if signedIn()
-        && (request.auth.uid in resource.data.adminUids || request.auth.uid in resource.data.deviceUids);
+        && (request.auth.uid in resource.data.adminUids
+            || request.auth.uid in resource.data.deviceUids
+            || superadmin());
       allow create: if pengurusAkun() && validMasjid(request.resource.data)
         && request.resource.data.adminUids == [request.auth.uid]
         && request.resource.data.deviceUids.size() == 0;
@@ -112,12 +114,15 @@ service cloud.firestore {
       match /announcements/{id} {
         allow read: if isAdmin(masjidId) || isDevice(masjidId);
         allow create, update: if isAdmin(masjidId)
-          && request.resource.data.keys().hasOnly(['title','body','startAt','endAt','priority','mediaId'])
+          && request.resource.data.keys().hasOnly(['title','body','startAt','endAt','priority','mediaId','imageUrl'])
           && teks(request.resource.data.title, 120) && request.resource.data.title.size() > 0
           && teks(request.resource.data.body, 1000)
           && request.resource.data.priority is int
           && request.resource.data.priority >= 0 && request.resource.data.priority <= 10
           && (!('mediaId' in request.resource.data) || teks(request.resource.data.mediaId, 128))
+          && (!('imageUrl' in request.resource.data)
+              || (teks(request.resource.data.imageUrl, 500)
+                  && request.resource.data.imageUrl.matches('https://.*')))
           && rentang(request.resource.data);
         allow delete: if isAdmin(masjidId);
       }
@@ -180,6 +185,12 @@ service cloud.firestore {
       return pengurusAkun()
         && request.auth.token.get('email_verified', false) == true
         && emailSaya() == 'aq.wonx@gmail.com';
+    }
+
+    // Monitoring superadmin (hanya baca): query collection group 'devices' lintas masjid.
+    // Tidak ada akses ke receivers, pengurus, invites, config, announcements, media, atau messages.
+    match /{path=**}/devices/{id} {
+      allow read: if superadmin();
     }
 
     // Konfigurasi global aplikasi. Dibaca semua perangkat/pengurus yang masuk (TV memakai akun anonim);

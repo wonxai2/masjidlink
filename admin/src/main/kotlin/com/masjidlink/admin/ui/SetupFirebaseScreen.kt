@@ -19,13 +19,14 @@ fun SetupFirebaseScreen() {
     ) {
         Text(
             "Firebase belum dikonfigurasi",
-            color = Color(0xFFB3261E), fontSize = 24.sp, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.headlineMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(16.dp))
         Text(
             "Letakkan google-services.json di folder admin/ lalu build ulang. Lihat README.",
-            fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,10 +49,14 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
-        Text("MasjidLink Admin", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+        Text(
+            "MasjidLink Admin", style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+        )
         Text(
             "Masuk untuk mengelola jadwal sholat dan pengumuman masjid.",
             style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
 
@@ -70,7 +78,11 @@ fun LoginScreen(
         TombolSekunder("Daftar akun baru", { onDaftar(email, sandi) }, aktif = !sibuk)
         TextButton(onClick = { onResetSandi(email) }, enabled = !sibuk) { Text("Lupa sandi?") }
 
-        Text("ATAU", style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            Text("ATAU", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        }
         TombolSekunder("Masuk dengan Google", onGoogle, aktif = !sibuk)
     }
 }

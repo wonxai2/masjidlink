@@ -80,12 +80,14 @@ internal fun DocumentSnapshot.keAnnouncement() = Announcement(
     id = id, title = teks("title"), body = teks("body"),
     startAt = waktu("startAt") ?: Instant.EPOCH, endAt = waktu("endAt") ?: Instant.EPOCH,
     priority = angka("priority").toInt(), mediaId = get("mediaId") as? String,
+    imageUrl = (get("imageUrl") as? String)?.takeIf { it.isNotBlank() },
 )
 
 internal fun Announcement.keMap(): Map<String, Any> = buildMap {
     put("title", title); put("body", body); put("priority", priority)
     put("startAt", startAt.keTimestamp()); put("endAt", endAt.keTimestamp())
     mediaId?.let { put("mediaId", it) }
+    imageUrl?.let { put("imageUrl", it) }
 }
 
 internal fun DocumentSnapshot.keMedia() = MediaItem(
@@ -106,6 +108,11 @@ internal fun MediaItem.keMap(): Map<String, Any> = mapOf(
 internal fun DocumentSnapshot.keDevice() = Device(
     uid = id, name = teks("name"), lastSeenAt = waktu("lastSeenAt"),
     freeBytes = angka("freeBytes"), appVersion = teks("appVersion"),
+)
+
+/** Hanya untuk dokumen dari collection group "devices"; masjidId = ID dokumen induk (masjids/{id}). */
+internal fun DocumentSnapshot.kePerangkatMasjid() = PerangkatMasjid(
+    masjidId = reference.parent.parent?.id.orEmpty(), device = keDevice(),
 )
 
 internal fun DocumentSnapshot.kePenerima() = Penerima(

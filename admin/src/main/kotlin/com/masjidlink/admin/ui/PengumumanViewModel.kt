@@ -6,6 +6,7 @@ import com.masjidlink.core.data.MasjidRepository
 import com.masjidlink.core.model.Announcement
 import com.masjidlink.core.model.MediaItem
 import com.masjidlink.core.model.Penerima
+import com.masjidlink.core.model.TautanGambar
 import com.masjidlink.core.model.TipeMedia
 import com.masjidlink.core.model.ZonaWaktu
 import com.masjidlink.core.transfer.FileOffer
@@ -83,13 +84,19 @@ class PengumumanViewModel @Inject constructor(
      */
     fun simpan(
         id: String, judul: String, isi: String, mulai: String, selesai: String, prioritas: Int,
-        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?,
+        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?, imageUrl: String? = null,
     ) {
         val s = _ui.value
         if (s.mengirim) return
         val hasil = PengumumanLogic.bangun(id, judul, isi, mulai, selesai, prioritas, s.zona)
         val dasar = hasil.pengumuman
         if (dasar == null) { _ui.update { it.copy(galat = hasil.galat, info = null) }; return }
+        // Tautan Google Photos menggantikan gambar unggahan; keduanya tidak dipakai bersamaan.
+        val urlBersih = if (gambar != null) null else imageUrl?.trim()?.takeIf { it.isNotEmpty() }
+        if (urlBersih != null && !TautanGambar.valid(urlBersih)) {
+            _ui.update { it.copy(galat = TautanGambar.PESAN_TIDAK_VALID, info = null) }
+            return
+        }
         // Tujuan: TV hasil pindai QR bila ada; bila tidak, semua TV yang online di Firestore.
         val sasaran: List<TujuanTv> = if (gambar == null) emptyList() else tujuan?.let { listOf(it) }
             ?: s.penerima.filter { it.segar(Instant.now()) }.map { TujuanTv(it.host, it.port, it.token) }
@@ -107,16 +114,17 @@ class PengumumanViewModel @Inject constructor(
         val mediaLama = s.daftar.firstOrNull { id.isNotBlank() && it.id == id }?.mediaId
 
         if (gambar == null) {
-            val a = dasar.copy(mediaId = mediaId)
+            val mediaPakai = if (urlBersih != null) null else mediaId
+            val a = dasar.copy(mediaId = mediaPakai, imageUrl = urlBersih)
             _ui.update { it.copy(galat = null, info = "Pengumuman disimpan.") }
             // Masa aktif gambar mengikuti pengumuman, agar TV menghapus berkasnya saat pengumuman berakhir.
-            mediaId?.let { mid ->
+            mediaPakai?.let { mid ->
                 s.media[mid]?.let { m ->
                     masjidRepo.simpanMedia(masjidId, m.copy(startAt = a.startAt, endAt = a.endAt)) { e -> galatSimpan(e) }
                 }
             }
             masjidRepo.simpanPengumuman(masjidId, a) { e -> galatSimpan(e) }
-            if (mediaLama != null && mediaLama != mediaId) masjidRepo.hapusMedia(masjidId, mediaLama) { }
+            if (mediaLama != null && mediaLama != mediaPakai) masjidRepo.hapusMedia(masjidId, mediaLama) { }
             return
         }
 

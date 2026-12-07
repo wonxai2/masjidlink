@@ -102,6 +102,8 @@ data class Announcement(
     val endAt: Instant = Instant.EPOCH,
     val priority: Int = 0,
     val mediaId: String? = null,
+    /** Tautan gambar (Google Photos atau URL gambar langsung); dipakai bila [mediaId] kosong. */
+    val imageUrl: String? = null,
 ) {
     fun aktifPada(now: Instant) = !now.isBefore(startAt) && now.isBefore(endAt)
 }
@@ -139,6 +141,24 @@ data class Device(
     val lastSeenAt: Instant? = null,
     val freeBytes: Long = 0,
     val appVersion: String = "",
+) {
+    /** Dianggap online bila lapor terakhir dalam [batasMenit] menit terakhir; belum pernah lapor = offline. */
+    fun online(sekarang: Instant, batasMenit: Long = BATAS_OFFLINE_MENIT): Boolean =
+        lastSeenAt != null && lastSeenAt.isAfter(sekarang.minusSeconds(batasMenit * 60))
+
+    companion object {
+        /**
+         * TV melapor tiap 6 jam (lihat TvViewModel.detakPerangkat), jadi batas dibuat 7 jam (420 menit):
+         * sedikit di atas interval lapor. Satu laporan yang gagal membuat TV tampak offline.
+         */
+        const val BATAS_OFFLINE_MENIT = 420L
+    }
+}
+
+/** [Device] beserta masjid pemiliknya, diambil dari query collection group "devices" (superadmin). */
+data class PerangkatMasjid(
+    val masjidId: String = "",
+    val device: Device = Device(),
 )
 
 /** Alamat penerima file di TV (jaringan lokal), diumumkan TV ke Firestore agar admin bisa mengirim tanpa pindai QR. */

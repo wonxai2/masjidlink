@@ -27,6 +27,11 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
 
     private fun masjid(id: String) = db.collection("masjids").document(id)
 
+    companion object {
+        const val BATAS_MASJID_MONITORING = 50
+        const val BATAS_PERANGKAT_MONITORING = BATAS_MASJID_MONITORING * 20
+    }
+
     private fun Query.amati(): Flow<List<DocumentSnapshot>> = callbackFlow {
         val reg = addSnapshotListener { snap, e ->
             if (e != null) close(e) else if (snap != null) trySend(snap.documents)
@@ -74,6 +79,25 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
 
     fun amatiPerangkat(id: String): Flow<List<Device>> =
         masjid(id).collection("devices").limit(20).amati().map { d -> d.map { it.keDevice() } }
+
+    /**
+     * Khusus superadmin (monitoring): semua masjid urut nama, maksimal [BATAS_MASJID_MONITORING].
+     * Belum ada paginasi: bila masjid lebih dari batas ini, sisanya tidak tampil. Untuk jumlah besar,
+     * pakai kursor (startAfter) atau agregasi lewat Cloud Function. Penolakan rules (bukan superadmin)
+     * muncul sebagai galat pada Flow.
+     */
+    fun amatiSemuaMasjid(): Flow<List<Masjid>> =
+        db.collection("masjids").orderBy("name").limit(BATAS_MASJID_MONITORING.toLong())
+            .amati().map { d -> d.map { it.keMasjid() } }
+
+    /**
+     * Khusus superadmin (monitoring): semua dokumen devices lintas masjid lewat collection group.
+     * Tanpa orderBy/filter sehingga tidak butuh indeks; urutan mengikuti path dokumen.
+     * Batas = [BATAS_MASJID_MONITORING] masjid x 20 TV (batas deviceUids di rules). Tiap dokumen dihitung sebagai satu read.
+     */
+    fun amatiSemuaPerangkat(): Flow<List<PerangkatMasjid>> =
+        db.collectionGroup("devices").limit(BATAS_PERANGKAT_MONITORING.toLong())
+            .amati().map { d -> d.map { it.kePerangkatMasjid() } }
 
     /** Alamat penerima file semua TV masjid; dipantau admin untuk kirim gambar tanpa pindai QR. */
     fun amatiPenerima(id: String): Flow<List<Penerima>> =

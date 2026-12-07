@@ -67,7 +67,12 @@ fun Tayangan(s: TvState, aksen: Color) {
             null -> Text("Selamat datang di ${s.data.masjid?.name.orEmpty()}", color = Color.White, fontSize = 32.sp)
             is Slide.Berkas -> key(slide.kunci) { Berkas(slide.m, Modifier.fillMaxSize()) }
             is Slide.Teks -> Row(Modifier.fillMaxSize().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                slide.gambar?.let { key(it.item.id) { Berkas(it, Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp)) } }
+                val url = slide.a.imageUrl
+                if (slide.gambar != null) {
+                    key(slide.gambar.item.id) { Berkas(slide.gambar, Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp)) }
+                } else if (url != null) {
+                    key(url) { GambarUrl(url, Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp)) }
+                }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(slide.a.title, color = aksen, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
