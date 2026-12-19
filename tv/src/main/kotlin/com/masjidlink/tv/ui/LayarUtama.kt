@@ -45,6 +45,7 @@ import androidx.tv.material3.Text
 import com.masjidlink.core.model.DisplayConfig
 import com.masjidlink.core.model.WaktuSholat
 import com.masjidlink.core.prayer.FaseLayar
+import com.masjidlink.core.prayer.KalenderEventIslam
 import com.masjidlink.tv.BuildConfig
 import com.masjidlink.tv.R
 import com.masjidlink.tv.TvState
@@ -124,16 +125,40 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
     // Layar tenang selama sholat: gelap, redup, tanpa slideshow.
     if (fase is FaseLayar.Sholat) {
         val nama = if (fase.waktu == WaktuSholat.DZUHUR && jumat) "Jumat" else fase.waktu.label
+        val hariIni = lokal.toLocalDate()
+        val semuaEvent = remember(hariIni, s.pengaturan.koreksiHijriah) {
+            KalenderEventIslam.mendatang(hariIni, s.pengaturan.koreksiHijriah)
+        }
+        val ramadhan = semuaEvent.firstOrNull { it.hijriah.bulan == 9 && it.hijriah.hari == 1 }
+        val eventIslam = semuaEvent.firstOrNull { it != ramadhan } ?: ramadhan
         Column(
-            Modifier.fillMaxSize().background(Color.Black).padding(96.dp).then(geser),
-            verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterVertically),
+            Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 72.dp, vertical = 64.dp).then(geser),
+            verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Huruf("Sholat $nama sedang berlangsung", 72, warna = Color(0xFFB0B0B0), tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 2)
+            Huruf("Sholat $nama sedang berlangsung", 64, warna = Color(0xFFB0B0B0), tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 2)
             Huruf(
                 s.data.config.pesanSholat.ifBlank { DisplayConfig.PESAN_SHOLAT_BAWAAN },
-                50, warna = Color(0xFF8A8A8A), rata = TextAlign.Center, baris = 4,
+                42, warna = Color(0xFF8A8A8A), rata = TextAlign.Center, baris = 3,
             )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                eventIslam?.let { event ->
+                    KolomCountdownSholat(
+                        label = "Event Islam terdekat", nama = event.nama,
+                        sisaHari = event.sisaHari(hariIni),
+                        tanggal = "${event.hijriah.teks()}  •  ${event.masehi.format(formatTanggal)}",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                ramadhan?.let { event ->
+                    KolomCountdownSholat(
+                        label = "Event utama", nama = "1 Ramadhan ${event.hijriah.tahun} H",
+                        sisaHari = event.sisaHari(hariIni),
+                        tanggal = "${event.hijriah.teks()}  •  ${event.masehi.format(formatTanggal)}",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
         return
     }
@@ -185,10 +210,10 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
             }
             .focusable(),
     ) {
-        // Sedikit diperbesar agar tepi tidak kosong saat digeser.
-        Box(Modifier.fillMaxSize().then(geser).scale(1.015f)) {
+        // Tanpa scale: transformasi layer membuat gambar video WebView tidak tergambar (suara tetap jalan).
+        Box(Modifier.fillMaxSize().then(geser)) {
             // Area foto / video
-            Box(Modifier.fillMaxSize().padding(start = 443.dp, bottom = 241.dp).clipToBounds()) {
+            Box(Modifier.fillMaxSize().padding(start = 443.dp, bottom = 241.dp)) {
                 LatarMedia(s, p)
                 when (fase) {
                     is FaseLayar.Menjelang -> PanelFase(p, "Menjelang adzan ${nama(fase.berikutnya)}", hitungMundur(fase.sisa))
@@ -273,6 +298,23 @@ private fun IsiLayar(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit
                 Button(onClick = onMulaiServer) { Text("Mulai Server Media", fontSize = 28.sp) }
             }
         }
+    }
+}
+
+@Composable
+private fun KolomCountdownSholat(label: String, nama: String, sisaHari: Long, tanggal: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Huruf(label, 28, warna = Color(0xFF8A8A8A), tebal = FontWeight.Bold, rata = TextAlign.Center)
+        Huruf(nama, 42, warna = Color(0xFFB0B0B0), tebal = FontWeight.Bold, rata = TextAlign.Center, baris = 2)
+        Huruf(tanggal, 25, warna = Color(0xFF8A8A8A), rata = TextAlign.Center, baris = 2)
+        Huruf(
+            when {
+                sisaHari > 0 -> "$sisaHari hari lagi"
+                sisaHari == 0L -> "Hari ini"
+                else -> "${-sisaHari} hari lalu"
+            },
+            72, warna = Color(0xFFC9A24B), tebal = FontWeight.Bold, rata = TextAlign.Center,
+        )
     }
 }
 
@@ -389,13 +431,20 @@ private fun LatarMedia(s: TvState, p: Palet) {
             indeks++
         }
     }
-    val aktifSekarang = pengumumanTampil(s)
+    val giliranPengumuman = LocalGiliran.current
+    val aktifSekarang = pengumumanTampil(s, giliranPengumuman)
     val milikPengumuman = aktifSekarang?.mediaId?.let { id -> s.media.firstOrNull { it.item.id == id } }
     // Pengumuman dengan tautan Google Photos didahulukan bila tidak punya berkas lokal.
     val urlPengumuman = if (milikPengumuman == null) aktifSekarang?.imageUrl else null
+    // Pengumuman dengan tautan video YouTube/TikTok memutar video itu sebagai latar layar penuh.
+    val videoPengumuman = aktifSekarang?.videoUrl
     val tampil = milikPengumuman ?: giliran ?: latar
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.sisi, p.sisiGelap)))) {
-        if (urlPengumuman != null) {
+        if (videoPengumuman != null) {
+            key(videoPengumuman, giliranPengumuman.indeks.intValue) {
+                VideoUrl(videoPengumuman, Modifier.fillMaxSize(), onSelesai = { giliranPengumuman.indeks.intValue++ })
+            }
+        } else if (urlPengumuman != null) {
             key(urlPengumuman) { GambarUrl(urlPengumuman, Modifier.fillMaxSize(), ContentScale.Crop) }
         } else if (tampil != null) {
             key(tampil.item.id) { Berkas(tampil, Modifier.fillMaxSize(), ContentScale.Crop) }
@@ -411,13 +460,21 @@ private fun LatarMedia(s: TvState, p: Palet) {
     }
 }
 
-/** Pengumuman bergiliran tiap 12 detik, dihitung dari jam agar kartu dan latar selalu sinkron. */
-private fun pengumumanTampil(s: TvState) =
-    if (s.pengumuman.isEmpty()) null else s.pengumuman[((s.sekarang.epochSecond / 12) % s.pengumuman.size).toInt()]
+/** Penunjuk pengumuman yang sedang tampil, dipakai bersama oleh kartu dan latar agar selalu sinkron. */
+private class GiliranPengumuman { val indeks = androidx.compose.runtime.mutableIntStateOf(0) }
+
+private val LocalGiliran = androidx.compose.runtime.staticCompositionLocalOf { GiliranPengumuman() }
+
+/** Batas aman bila video tidak pernah melapor selesai (misalnya macet); lalu pindah ke pengumuman berikutnya. */
+private const val BATAS_VIDEO_MS = 10 * 60 * 1000L
+
+/** Pengumuman biasa tampil 12 detik; pengumuman video tampil sampai videonya selesai. */
+private fun pengumumanTampil(s: TvState, g: GiliranPengumuman) =
+    if (s.pengumuman.isEmpty()) null else s.pengumuman[g.indeks.intValue % s.pengumuman.size]
 
 @Composable
 private fun KartuPengumuman(s: TvState, p: Palet, modifier: Modifier) {
-    val a = pengumumanTampil(s) ?: return
+    val a = pengumumanTampil(s, LocalGiliran.current) ?: return
     val panjang = a.title.length + a.body.length
     val ukuran = when {
         panjang <= 220 -> 25
@@ -448,10 +505,29 @@ private fun PanelFase(p: Palet, judul: String, isi: String) = Column(
 /** Memilih template dari DisplayConfig.template. Saat sholat berlangsung, layar tenang milik Template 1 dipakai untuk semua template. */
 @Composable
 fun LayarUtama(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Unit, onPengaturan: () -> Unit) {
-    if (s.data.config.template == DisplayConfig.TEMPLATE_2 && s.fase !is FaseLayar.Sholat) {
-        LayarTemplate2(s, onTerima, onMulaiServer, onPengaturan)
-    } else {
-        LayarTemplate1(s, onTerima, onMulaiServer, onPengaturan)
+    val sisaIqomah = when (val fase = s.fase) {
+        is FaseLayar.Adzan -> fase.sisaIqomah
+        is FaseLayar.Iqomah -> fase.sisa
+        else -> null
+    }
+    if (sisaIqomah != null && sisaIqomah > Duration.ZERO && sisaIqomah <= Duration.ofMinutes(2)) {
+        LayarMenjelangIqomah(s, sisaIqomah)
+        return
+    }
+    val giliran = remember { GiliranPengumuman() }
+    val tampilIni = if (s.pengumuman.isEmpty()) null else s.pengumuman[giliran.indeks.intValue % s.pengumuman.size]
+    LaunchedEffect(tampilIni?.id, tampilIni?.videoUrl, giliran.indeks.intValue) {
+        if (tampilIni != null) {
+            delay(if (tampilIni.videoUrl != null) BATAS_VIDEO_MS else 12_000L)
+            giliran.indeks.intValue++
+        }
+    }
+    CompositionLocalProvider(LocalGiliran provides giliran) {
+        if (s.data.config.template == DisplayConfig.TEMPLATE_2 && s.fase !is FaseLayar.Sholat) {
+            LayarTemplate2(s, onTerima, onMulaiServer, onPengaturan)
+        } else {
+            LayarTemplate1(s, onTerima, onMulaiServer, onPengaturan)
+        }
     }
 }
 
@@ -572,7 +648,7 @@ private fun IsiLayar2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Uni
             }
             .focusable(),
     ) {
-        Box(Modifier.fillMaxSize().then(geser).scale(1.015f).background(p.sisi)) {
+        Box(Modifier.fillMaxSize().then(geser).background(p.sisi)) {
             // Header: nama masjid
             Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(150.dp).background(Color.Black).clipToBounds()) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -586,7 +662,7 @@ private fun IsiLayar2(s: TvState, onTerima: () -> Unit, onMulaiServer: () -> Uni
 
             // Tengah: media di kiri, panel kanan
             Row(Modifier.fillMaxSize().padding(top = 150.dp, bottom = 278.dp)) {
-                Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
                     // Template 2 hanya menampilkan gambar (tanpa judul dan isi pengumuman).
                     LatarMedia(s, p)
                     if (fase is FaseLayar.Menjelang) {

@@ -35,12 +35,15 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** Lama slide pengumuman berisi video sebelum pindah ke slide berikutnya (video diulang selama itu). */
+private const val DURASI_VIDEO_DETIK = 90
+
 private sealed interface Slide {
     val kunci: String
     val detik: Int
     data class Teks(val a: Announcement, val gambar: MediaSiap?) : Slide {
         override val kunci = "a-${a.id}"
-        override val detik = 12
+        override val detik = if (a.videoUrl != null) DURASI_VIDEO_DETIK else 12
     }
     data class Berkas(val m: MediaSiap) : Slide {
         override val kunci = "m-${m.item.id}"
@@ -66,7 +69,10 @@ fun Tayangan(s: TvState, aksen: Color) {
         when (slide) {
             null -> Text("Selamat datang di ${s.data.masjid?.name.orEmpty()}", color = Color.White, fontSize = 32.sp)
             is Slide.Berkas -> key(slide.kunci) { Berkas(slide.m, Modifier.fillMaxSize()) }
-            is Slide.Teks -> Row(Modifier.fillMaxSize().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            is Slide.Teks -> if (slide.a.videoUrl != null) {
+                val video = slide.a.videoUrl.orEmpty()
+                key(video) { VideoUrl(video, Modifier.fillMaxSize(), onSelesai = { indeks++ }) }
+            } else Row(Modifier.fillMaxSize().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 val url = slide.a.imageUrl
                 if (slide.gambar != null) {
                     key(slide.gambar.item.id) { Berkas(slide.gambar, Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp)) }

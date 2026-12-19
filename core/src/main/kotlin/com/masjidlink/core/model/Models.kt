@@ -104,6 +104,8 @@ data class Announcement(
     val mediaId: String? = null,
     /** Tautan gambar (Google Photos atau URL gambar langsung); dipakai bila [mediaId] kosong. */
     val imageUrl: String? = null,
+    /** Tautan video YouTube atau TikTok; bila terisi, TV memutar video ini pada slide pengumuman. */
+    val videoUrl: String? = null,
 ) {
     fun aktifPada(now: Instant) = !now.isBefore(startAt) && now.isBefore(endAt)
 }
@@ -224,6 +226,24 @@ data class UpdateTv(
             return "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
         }
     }
+}
+
+/**
+ * Konfigurasi update aplikasi admin (dokumen global app_config/admin_update). Hanya superadmin yang menulis;
+ * aplikasi admin menampilkan notifikasi, lalu mengunduh APK dari [linkDrive] bila [versionCode] lebih baru
+ * dari versi terpasang.
+ */
+data class UpdateAdmin(
+    val linkDrive: String = "",
+    val versionCode: Long = 0,
+    val versionName: String = "",
+    /** SHA-256 APK (hex, opsional) untuk memastikan berkas yang diunduh utuh dan tidak tertukar. */
+    val sha256: String = "",
+    val catatan: String = "",
+    val updatedBy: String = "",
+    val updatedAt: Instant? = null,
+) {
+    val aktif: Boolean get() = linkDrive.isNotBlank() && versionCode > 0
 }
 
 data class Message(

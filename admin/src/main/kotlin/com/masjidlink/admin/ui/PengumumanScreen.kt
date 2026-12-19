@@ -44,7 +44,7 @@ fun PengumumanScreen(
     state: PengumumanViewModel.UiState,
     onSimpan: (
         id: String, judul: String, isi: String, mulai: String, selesai: String, prioritas: Int,
-        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?, imageUrl: String?,
+        mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?, imageUrl: String?, videoUrl: String?,
     ) -> Unit,
     onHapus: (Announcement) -> Unit,
     onTutupPesan: () -> Unit,
@@ -109,7 +109,7 @@ private fun FormPengumuman(
     awal: Announcement,
     state: PengumumanViewModel.UiState,
     sekarang: Instant,
-    onSimpan: (String, String, String, String, String, Int, String?, GambarDipilih?, TujuanTv?, String?) -> Unit,
+    onSimpan: (String, String, String, String, String, Int, String?, GambarDipilih?, TujuanTv?, String?, String?) -> Unit,
     onTutupPesan: () -> Unit,
     onBatal: () -> Unit,
     onSelesai: () -> Unit,
@@ -134,6 +134,7 @@ private fun FormPengumuman(
     var pesanLokal by remember { mutableStateOf<String?>(null) }
     var modeUrl by remember(awal.id) { mutableStateOf(!awal.imageUrl.isNullOrBlank()) }
     var urlGambar by remember(awal.id) { mutableStateOf(awal.imageUrl.orEmpty()) }
+    var urlVideo by remember(awal.id) { mutableStateOf(awal.videoUrl.orEmpty()) }
 
     val pemilih = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -232,6 +233,11 @@ private fun FormPengumuman(
             TextButton(onClick = { g.file.delete(); gambar = null; tujuan = null }, enabled = !state.mengirim) { Text("Batalkan gambar") }
         }
         }
+        Text("Video (opsional)", style = MaterialTheme.typography.titleMedium)
+        KolomIsian(
+            urlVideo, { urlVideo = it.take(500) }, "Link video YouTube atau TikTok",
+            petunjuk = "Tempel tautan video (https://youtu.be/... atau https://www.tiktok.com/@akun/video/...). Bila diisi, TV memutar video ini. TV perlu terhubung internet.",
+        )
         if (state.mengirim) {
             LinearProgressIndicator(progress = { state.progres }, modifier = Modifier.fillMaxWidth())
             Text("Mengirim gambar ke TV... ${(state.progres * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
@@ -244,6 +250,7 @@ private fun FormPengumuman(
                 awal.id, judul, isi, mulai, selesai, prioritas, mediaId,
                 if (modeUrl) null else gambar, if (modeUrl) null else tujuan,
                 if (modeUrl) urlGambar else null,
+                urlVideo,
             )
         }, aktif = !state.mengirim)
         TombolSekunder("Batal", { gambar?.file?.delete(); onBatal() }, aktif = !state.mengirim)

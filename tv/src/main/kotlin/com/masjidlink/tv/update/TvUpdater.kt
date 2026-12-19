@@ -22,10 +22,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Update yang sudah diunduh dan diverifikasi, menunggu pengguna menekan info update untuk memasangnya. */
+data class UpdateSiap(val versionCode: Long, val versionName: String, val catatan: String, val berkas: File)
 
 /**
  * Update otomatis TV: mengamati dokumen app_config/tv_update, mengunduh APK dari Google Drive bila versionCode
@@ -42,10 +48,14 @@ class TvUpdater @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var berjalan = false
 
+    private val _siap = MutableStateFlow<UpdateSiap?>(null)
+
+    /** Non-null bila APK update sudah selesai diunduh dan lolos verifikasi, tetapi belum dipasang. */
+    val siap: StateFlow<UpdateSiap?> = _siap.asStateFlow()
+
     private companion object {
         const val AKSI_STATUS = "com.masjidlink.tv.update.STATUS"
         const val JEDA_GAGAL_MS = 5L * 60_000
-        const val JEDA_MENUNGGU_PASANG_MS = 30L * 60_000
         const val MAKS_GAGAL = 5
         const val MAKS_BYTES = 300L * 1024 * 1024
     }
@@ -72,20 +82,26 @@ class TvUpdater @Inject constructor(
         PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
 
     private suspend fun tangani(u: UpdateTv) {
+        if (!(u.aktif && u.versionCode > versiTerpasang())) { _siap.value = null; return }
+        // Versi ini sudah diunduh dan menunggu diklik; jangan unduh ulang.
+        if (_siap.value?.versionCode == u.versionCode) return
+        _siap.value = null
         var gagal = 0
         while (u.aktif && u.versionCode > versiTerpasang() && gagal < MAKS_GAGAL) {
             val ok = try {
-                withContext(Dispatchers.IO) { unduhDanPasang(u) }
+                withContext(Dispatchers.IO) { unduhDanSiapkan(u) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 false
             }
-            if (ok) delay(JEDA_MENUNGGU_PASANG_MS) else { gagal++; delay(JEDA_GAGAL_MS) }
+            if (ok) return
+            gagal++
+            delay(JEDA_GAGAL_MS)
         }
     }
 
-    private fun unduhDanPasang(u: UpdateTv): Boolean {
+    private fun unduhDanSiapkan(u: UpdateTv): Boolean {
         val url = UpdateTv.tautanUnduh(u.linkDrive) ?: return false
         val dir = File(context.cacheDir, "update").apply { mkdirs() }
         val apk = File(dir, "tv-update-${u.versionCode}.apk")
@@ -101,7 +117,8 @@ class TvUpdater @Inject constructor(
             PackageInfoCompat.getLongVersionCode(info) <= versiTerpasang()
         ) { apk.delete(); return false }
 
-        pasang(apk)
+        // Tidak langsung memasang: tandai siap, lalu UI menampilkan info update yang bisa diklik.
+        _siap.value = UpdateSiap(u.versionCode, u.versionName, u.catatan, apk)
         return true
     }
 
@@ -133,6 +150,20 @@ class TvUpdater @Inject constructor(
             return md.digest().joinToString("") { "%02x".format(it) }
         } finally {
             koneksi.disconnect()
+        }
+    }
+
+    /** Dipanggil saat info update diklik: memasang APK yang sudah diunduh lewat PackageInstaller. */
+    fun pasangUpdate() {
+        val siap = _siap.value ?: return
+        scope.launch {
+            try {
+                if (siap.berkas.isFile) pasang(siap.berkas) else _siap.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Gagal memulai pemasangan; info update tetap tampil sehingga bisa diklik lagi.
+            }
         }
     }
 

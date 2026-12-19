@@ -7,6 +7,7 @@ import com.masjidlink.core.model.Announcement
 import com.masjidlink.core.model.MediaItem
 import com.masjidlink.core.model.Penerima
 import com.masjidlink.core.model.TautanGambar
+import com.masjidlink.core.model.TautanVideo
 import com.masjidlink.core.model.TipeMedia
 import com.masjidlink.core.model.ZonaWaktu
 import com.masjidlink.core.transfer.FileOffer
@@ -85,16 +86,22 @@ class PengumumanViewModel @Inject constructor(
     fun simpan(
         id: String, judul: String, isi: String, mulai: String, selesai: String, prioritas: Int,
         mediaId: String?, gambar: GambarDipilih?, tujuan: TujuanTv?, imageUrl: String? = null,
+        videoUrl: String? = null,
     ) {
         val s = _ui.value
         if (s.mengirim) return
         val hasil = PengumumanLogic.bangun(id, judul, isi, mulai, selesai, prioritas, s.zona)
-        val dasar = hasil.pengumuman
+        val videoBersih = videoUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val dasar = hasil.pengumuman?.copy(videoUrl = videoBersih)
         if (dasar == null) { _ui.update { it.copy(galat = hasil.galat, info = null) }; return }
         // Tautan Google Photos menggantikan gambar unggahan; keduanya tidak dipakai bersamaan.
         val urlBersih = if (gambar != null) null else imageUrl?.trim()?.takeIf { it.isNotEmpty() }
         if (urlBersih != null && !TautanGambar.valid(urlBersih)) {
             _ui.update { it.copy(galat = TautanGambar.PESAN_TIDAK_VALID, info = null) }
+            return
+        }
+        if (videoBersih != null && !TautanVideo.valid(videoBersih)) {
+            _ui.update { it.copy(galat = TautanVideo.PESAN_TIDAK_VALID, info = null) }
             return
         }
         // Tujuan: TV hasil pindai QR bila ada; bila tidak, semua TV yang online di Firestore.

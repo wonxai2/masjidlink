@@ -61,14 +61,17 @@ if [[ -z "$APK_SRC" || ! -f "$APK_SRC" ]]; then
   exit 1
 fi
 
-# --- Salin dengan nama yang jelas: masjidlink-<modul>-<versi>-<varian>.apk ---
-VERSION="$(grep -E 'versionName *=' "$PROJECT_DIR/$MODULE/build.gradle.kts" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+# --- Salin dengan nama yang jelas: masjidlink-<modul>-<versionName>-vc<versionCode>-<varian>.apk ---
+GRADLE_FILE="$PROJECT_DIR/$MODULE/build.gradle.kts"
+VERSION="$(grep -E '^[[:space:]]*versionName[[:space:]]*=' "$GRADLE_FILE" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
 VERSION="${VERSION:-unknown}"
+VERSION_CODE="$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' "$GRADLE_FILE" | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+VERSION_CODE="${VERSION_CODE:-0}"
 SUFFIX="$VARIANT"
 [[ "$APK_SRC" == *unsigned* ]] && SUFFIX="$VARIANT-unsigned"
 
 mkdir -p "$OUT_DIR"
-APK_DST="$OUT_DIR/masjidlink-$MODULE-$VERSION-$SUFFIX.apk"
+APK_DST="$OUT_DIR/masjidlink-$MODULE-$VERSION-vc$VERSION_CODE-$SUFFIX.apk"
 cp "$APK_SRC" "$APK_DST"
 
 SIZE="$(du -h "$APK_DST" | cut -f1)"

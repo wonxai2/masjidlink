@@ -114,7 +114,7 @@ service cloud.firestore {
       match /announcements/{id} {
         allow read: if isAdmin(masjidId) || isDevice(masjidId);
         allow create, update: if isAdmin(masjidId)
-          && request.resource.data.keys().hasOnly(['title','body','startAt','endAt','priority','mediaId','imageUrl'])
+          && request.resource.data.keys().hasOnly(['title','body','startAt','endAt','priority','mediaId','imageUrl','videoUrl'])
           && teks(request.resource.data.title, 120) && request.resource.data.title.size() > 0
           && teks(request.resource.data.body, 1000)
           && request.resource.data.priority is int
@@ -123,6 +123,9 @@ service cloud.firestore {
           && (!('imageUrl' in request.resource.data)
               || (teks(request.resource.data.imageUrl, 500)
                   && request.resource.data.imageUrl.matches('https://.*')))
+          && (!('videoUrl' in request.resource.data)
+              || (teks(request.resource.data.videoUrl, 500)
+                  && request.resource.data.videoUrl.matches('https://.*')))
           && rentang(request.resource.data);
         allow delete: if isAdmin(masjidId);
       }
@@ -196,6 +199,24 @@ service cloud.firestore {
     // Konfigurasi global aplikasi. Dibaca semua perangkat/pengurus yang masuk (TV memakai akun anonim);
     // hanya superadmin yang boleh menulis.
     match /app_config/tv_update {
+      allow read: if signedIn();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(
+             ['linkDrive','versionCode','versionName','sha256','catatan','updatedBy','updatedAt'])
+        && teks(request.resource.data.linkDrive, 500)
+        && request.resource.data.linkDrive.matches('https://drive[.]google[.]com/.*')
+        && request.resource.data.versionCode is int
+        && request.resource.data.versionCode >= 1
+        && teks(request.resource.data.versionName, 30)
+        && teks(request.resource.data.sha256, 64)
+        && teks(request.resource.data.catatan, 300)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if superadmin();
+    }
+
+    // Update aplikasi admin. Dibaca pengurus yang masuk; hanya superadmin yang boleh menulis.
+    match /app_config/admin_update {
       allow read: if signedIn();
       allow create, update: if superadmin()
         && request.resource.data.keys().hasOnly(

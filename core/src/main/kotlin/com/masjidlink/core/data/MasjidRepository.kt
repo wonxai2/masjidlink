@@ -291,6 +291,22 @@ class MasjidRepository @Inject constructor(private val db: FirebaseFirestore) {
         ).addOnFailureListener(onError)
     }
 
+    /** Dokumen global update aplikasi admin; dibaca semua pengurus yang masuk dan superadmin. */
+    fun amatiUpdateAdmin(): Flow<UpdateAdmin> =
+        db.collection("app_config").document("admin_update").amati().map { it.keUpdateAdmin() }
+
+    /** Hanya superadmin yang diterima server (lihat firestore.rules); penolakan dilaporkan lewat [onError]. */
+    fun simpanUpdateAdmin(u: UpdateAdmin, oleh: String, onError: (Exception) -> Unit) {
+        db.collection("app_config").document("admin_update").set(
+            mapOf(
+                "linkDrive" to u.linkDrive.trim(), "versionCode" to u.versionCode,
+                "versionName" to u.versionName.trim(), "sha256" to u.sha256.trim().lowercase(),
+                "catatan" to u.catatan.trim(), "updatedBy" to oleh,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).addOnFailureListener(onError)
+    }
+
     fun kirimPesan(m: Message, onError: (Exception) -> Unit) {
         val data = buildMap<String, Any> {
             put("fromMasjidId", m.fromMasjidId); put("toMasjidId", m.toMasjidId)

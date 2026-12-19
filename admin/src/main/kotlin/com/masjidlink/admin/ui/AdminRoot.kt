@@ -46,6 +46,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.masjidlink.admin.ui.LoginViewModel.UiState
 import com.masjidlink.core.model.Undangan
+import java.time.ZoneId
 
 @Composable
 fun AdminRoot() {
@@ -133,6 +134,8 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
     val m by masjidVm.ui.collectAsState()
     val context = LocalContext.current
     val nav = rememberNavController()
+    val bannerVm: UpdateBannerViewModel = hiltViewModel()
+    val statusUpdate by bannerVm.status.collectAsState()
 
     var lokasiGps by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var mencariLokasi by remember { mutableStateOf(false) }
@@ -188,6 +191,9 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
         return
     }
 
+    Column(Modifier.fillMaxSize()) {
+    UpdateAdminBanner(status = statusUpdate, onUnduh = bannerVm::unduhDanPasang)
+    Box(Modifier.weight(1f)) {
     NavHost(nav, startDestination = "beranda") {
         composable("beranda") {
             Beranda(
@@ -200,8 +206,10 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                 onPengumuman = { nav.navigate("pengumuman") },
                 onLatarTv = { nav.navigate("latar") },
                 onHadist = { nav.navigate("hadist") },
+                onEventIslam = { nav.navigate("event_islam") },
                 superadmin = UpdateTvLogic.superadmin(m.pengguna?.email, m.pengguna?.emailTerverifikasi == true),
                 onUpdateTv = { nav.navigate("update_tv") },
+                onUpdateAdmin = { nav.navigate("update_admin") },
                 onMonitoring = { nav.navigate("monitoring") },
                 onKeluar = onKeluar,
             )
@@ -222,6 +230,14 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                 onTutupPesan = vm::hapusPesan, onKembali = { vm.hapusPesan(); nav.popBackStack() },
             )
         }
+        composable("update_admin") {
+            val vm: UpdateAdminViewModel = hiltViewModel()
+            val s by vm.ui.collectAsState()
+            UpdateAdminScreen(
+                state = s, onSimpan = vm::simpan,
+                onTutupPesan = vm::hapusPesan, onKembali = { vm.hapusPesan(); nav.popBackStack() },
+            )
+        }
         composable("hadist") {
             val vm: HadistViewModel = hiltViewModel()
             val s by vm.ui.collectAsState()
@@ -230,6 +246,9 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
                 state = s, onSimpan = vm::simpan, onHapus = vm::hapus,
                 onTutupPesan = vm::hapusPesan, onKembali = { vm.hapusPesan(); nav.popBackStack() },
             )
+        }
+        composable("event_islam") {
+            EventIslamScreen(ZoneId.of(masjid.timezone), onKembali = { nav.popBackStack() })
         }
         composable("latar") {
             val vm: LatarTvViewModel = hiltViewModel()
@@ -297,6 +316,8 @@ private fun AreaPengurus(onKeluar: () -> Unit) {
             )
         }
     }
+    }
+    }
 }
 
 @Composable
@@ -324,7 +345,9 @@ private fun Beranda(
     namaMasjid: String, email: String, galat: String?, info: String?, onTutupPesan: () -> Unit,
     onProfil: () -> Unit, onPengurus: () -> Unit, onPairing: () -> Unit,
     onPengaturan: () -> Unit, onPengumuman: () -> Unit, onLatarTv: () -> Unit, onHadist: () -> Unit,
-    superadmin: Boolean, onUpdateTv: () -> Unit, onMonitoring: () -> Unit, onKeluar: () -> Unit,
+    onEventIslam: () -> Unit,
+    superadmin: Boolean, onUpdateTv: () -> Unit, onUpdateAdmin: () -> Unit,
+    onMonitoring: () -> Unit, onKeluar: () -> Unit,
 ) {
     Halaman(namaMasjid, Modifier.fillMaxSize()) {
         Text(
@@ -338,6 +361,7 @@ private fun Beranda(
             TombolBesar("Pengumuman", onPengumuman)
             TombolBesar("Gambar Latar TV", onLatarTv)
             TombolBesar("Hadist dan Ayat", onHadist)
+            TombolBesar("Event Islam", onEventIslam)
         }
         GrupMenu {
             TombolSekunder("Pairing dan Status TV", onPairing)
@@ -347,6 +371,7 @@ private fun Beranda(
         if (superadmin) {
             GrupMenu(warna = MaterialTheme.colorScheme.tertiaryContainer) {
                 TombolSekunder("Update Aplikasi TV (Superadmin)", onUpdateTv)
+                TombolSekunder("Update Aplikasi Admin (Superadmin)", onUpdateAdmin)
                 TombolSekunder("Monitoring Masjid (Superadmin)", onMonitoring)
             }
         }

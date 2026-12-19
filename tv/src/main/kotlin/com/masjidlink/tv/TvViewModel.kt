@@ -2,6 +2,7 @@ package com.masjidlink.tv
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaPlayer
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,8 @@ import com.masjidlink.core.transfer.LocalMedia
 import com.masjidlink.core.transfer.Protocol
 import com.masjidlink.tv.media.MediaServerService
 import com.masjidlink.tv.media.PairingManager
+import com.masjidlink.tv.update.TvUpdater
+import com.masjidlink.tv.update.UpdateSiap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -69,11 +72,13 @@ class TvViewModel @Inject constructor(
     private val repo: MasjidRepository,
     private val pengaturanRepo: PengaturanLokalRepository,
     private val pairingManager: PairingManager,
+    private val updater: TvUpdater,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private companion object {
         const val TENGGANG_YATIM_MS = 6L * 60 * 60 * 1000
+        const val ULANG_AUDIO_IQOMAH = 5
     }
 
     private val dirMedia = pairingManager.direktoriMedia()
@@ -150,6 +155,12 @@ class TvViewModel @Inject constructor(
     val state: StateFlow<TvState> = combine(mediaLokal, detik, pengaturan) { (d, media), now, p -> susun(d, media, now, p) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TvState())
+
+    /** Non-null bila update APK sudah diunduh dan siap dipasang; dipakai UI untuk menampilkan info update. */
+    val updateSiap: StateFlow<UpdateSiap?> = updater.siap
+
+    /** Dipanggil saat info update diklik: memasang APK yang sudah diunduh. */
+    fun pasangUpdate() = updater.pasangUpdate()
 
     fun setLokasiManual(aktif: Boolean) = viewModelScope.launch { pengaturanRepo.setLokasiManual(aktif) }
     fun setLokasi(lat: Double, lng: Double, zona: ZonaWaktu) = viewModelScope.launch { pengaturanRepo.setLokasi(lat, lng, zona) }
@@ -246,7 +257,45 @@ class TvViewModel @Inject constructor(
         pairingManager.hentikanPairing()
     }
 
-    init { mulaiPenerimaOtomatis() }
+    init {
+        mulaiPenerimaOtomatis()
+        mulaiPemantauIqomah()
+    }
+
+    private var jobAudioIqomah: Job? = null
+
+    /** Memantau perpindahan fase; saat jeda iqomah berakhir (Iqomah -> Sholat), putar audio iqomah. */
+    private fun mulaiPemantauIqomah() {
+        viewModelScope.launch {
+            var sebelumnya: FaseLayar? = null
+            state.map { it.fase }.collect { fase ->
+                val prev = sebelumnya
+                sebelumnya = fase
+                if (prev is FaseLayar.Iqomah && fase is FaseLayar.Sholat && fase.waktu == prev.waktu) {
+                    mainkanAudioIqomah(ULANG_AUDIO_IQOMAH)
+                }
+            }
+        }
+    }
+
+    /** Memutar res/raw/audio_1.wav sebanyak [ulang] kali berurutan. */
+    private fun mainkanAudioIqomah(ulang: Int) {
+        jobAudioIqomah?.cancel()
+        jobAudioIqomah = viewModelScope.launch {
+            repeat(ulang) {
+                val selesai = CompletableDeferred<Unit>()
+                val mp = MediaPlayer.create(context, R.raw.audio_1) ?: return@launch
+                try {
+                    mp.setOnCompletionListener { selesai.complete(Unit) }
+                    mp.setOnErrorListener { _, _, _ -> selesai.complete(Unit); true }
+                    mp.start()
+                    selesai.await()
+                } finally {
+                    mp.release()
+                }
+            }
+        }
+    }
 
     /**
      * Penerima file yang selalu aktif selama TV terpasang ke masjid. Port dan token dibuat otomatis, lalu

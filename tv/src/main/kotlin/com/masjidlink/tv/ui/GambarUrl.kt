@@ -1,19 +1,25 @@
 package com.masjidlink.tv.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import com.masjidlink.core.model.TautanGambar
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Mengambil gambar dari tautan Google Photos (halaman berbagi atau URL gambar langsung). */
@@ -22,6 +28,7 @@ internal object PemuatGambarUrl {
     private const val MAKS_BYTE = 15 * 1024 * 1024
     private const val LEBAR_MAKS = 1920
     private const val MAKS_CACHE = 4
+    private val kunciUnduh = Mutex()
 
     private val cache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > MAKS_CACHE
@@ -87,24 +94,58 @@ internal object PemuatGambarUrl {
         return BitmapFactory.decodeByteArray(data, 0, data.size, opsi)
     }
 
-    suspend fun muat(tautan: String): Bitmap = withContext(Dispatchers.IO) {
-        synchronized(cache) { cache[tautan] }?.let { return@withContext it }
+    private fun berkas(context: Context, tautan: String): File {
+        val hash = MessageDigest.getInstance("SHA-256").digest(tautan.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(File(context.filesDir, "gambar_pengumuman"), "$hash.img")
+    }
+
+    suspend fun muat(context: Context, tautan: String): Bitmap = withContext(Dispatchers.IO) {
         val t = tautan.trim()
         if (!TautanGambar.valid(t)) error("Tautan tidak valid")
-        val alamat = if (TautanGambar.langsung(t)) ukuranPenuh(t)
-        else ukuranPenuh(cariGambar(t) ?: error("Gambar tidak ditemukan di tautan. Pastikan dibagikan lewat link."))
-        val bmp = urai(unduh(alamat, MAKS_BYTE)) ?: error("Berkas bukan gambar")
-        synchronized(cache) { cache[tautan] = bmp }
-        bmp
+        synchronized(cache) { cache[t] }?.let { return@withContext it }
+        kunciUnduh.withLock {
+            synchronized(cache) { cache[t] }?.let { return@withLock it }
+            val file = berkas(context, t)
+            if (file.isFile) {
+                val tersimpan = runCatching {
+                    if (file.length() > MAKS_BYTE) error("Berkas terlalu besar")
+                    urai(file.readBytes()) ?: error("Berkas bukan gambar")
+                }.getOrNull()
+                if (tersimpan != null) {
+                    synchronized(cache) { cache[t] = tersimpan }
+                    return@withLock tersimpan
+                }
+                file.delete()
+            }
+
+            val alamat = if (TautanGambar.langsung(t)) ukuranPenuh(t)
+            else ukuranPenuh(cariGambar(t) ?: error("Gambar tidak ditemukan di tautan. Pastikan dibagikan lewat link."))
+            val data = unduh(alamat, MAKS_BYTE)
+            val bmp = urai(data) ?: error("Berkas bukan gambar")
+            check(file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true) {
+                "Tidak dapat membuat direktori gambar"
+            }
+            val sementara = File.createTempFile("gambar-", ".tmp", file.parentFile)
+            try {
+                sementara.writeBytes(data)
+                check(sementara.renameTo(file)) { "Tidak dapat menyimpan gambar" }
+            } finally {
+                sementara.delete()
+            }
+            synchronized(cache) { cache[t] = bmp }
+            bmp
+        }
     }
 }
 
 /** Menampilkan gambar dari tautan Google Photos; mencoba lagi tiap 30 detik bila gagal (misalnya internet putus). */
 @Composable
 internal fun GambarUrl(tautan: String, modifier: Modifier, skala: ContentScale = ContentScale.Fit) {
+    val context = LocalContext.current.applicationContext
     val bmp by produceState<Bitmap?>(initialValue = null, tautan) {
         while (value == null) {
-            value = try { PemuatGambarUrl.muat(tautan) } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (e: Exception) { null }
+            value = try { PemuatGambarUrl.muat(context, tautan) } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (e: Exception) { null }
             if (value == null) delay(30_000L)
         }
     }

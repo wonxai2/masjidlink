@@ -10,6 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -136,14 +138,36 @@ fun TvRoot(vm: TvViewModel = hiltViewModel()) {
     val terima by vm.terima.collectAsStateWithLifecycle()
     var tampilPengaturan by rememberSaveable { mutableStateOf(false) }
     val t = terima
-    when {
-        t != null -> LayarTerima(t, vm::tutupTerima)
-        tampilPengaturan -> LayarPengaturan(vm) { tampilPengaturan = false }
-        // Jadwal tetap tampil dari lokasi manual bila TV belum dipasangkan ke masjid.
-        state.data.masjid == null -> LayarPairing(state, vm) { tampilPengaturan = true }
-        else -> LayarUtama(state, vm::mulaiTerima, vm::mulaiServerMedia) { tampilPengaturan = true }
+    val updateSiap by vm.updateSiap.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize()) {
+        when {
+            t != null -> LayarTerima(t, vm::tutupTerima)
+            tampilPengaturan -> LayarPengaturan(vm) { tampilPengaturan = false }
+            // Jadwal tetap tampil dari lokasi manual bila TV belum dipasangkan ke masjid.
+            state.data.masjid == null -> LayarPairing(state, vm) { tampilPengaturan = true }
+            else -> LayarUtama(state, vm::mulaiTerima, vm::mulaiServerMedia) { tampilPengaturan = true }
+        }
+        PopupAdzan(state)
+        // Info update: tampil setelah APK selesai diunduh; diklik untuk memasang. Disembunyikan saat sholat.
+        val u = updateSiap
+        if (u != null && state.fase !is FaseLayar.Sholat) {
+            BannerUpdate(u.versionName, u.versionCode, vm::pasangUpdate, Modifier.align(Alignment.TopEnd))
+        }
     }
-    PopupAdzan(state)
+}
+
+/** Banner info update aplikasi; menerima fokus remote saat pertama muncul sehingga cukup menekan OK untuk memasang. */
+@Composable
+private fun BannerUpdate(versionName: String, versionCode: Long, onPasang: () -> Unit, modifier: Modifier = Modifier) {
+    val fokus = remember(versionCode) { FocusRequester() }
+    LaunchedEffect(versionCode) { runCatching { fokus.requestFocus() } }
+    val versi = versionName.ifBlank { "kode $versionCode" }
+    Button(
+        onClick = onPasang,
+        modifier = modifier.padding(top = 16.dp, end = 16.dp).focusRequester(fokus),
+    ) {
+        Text("Update aplikasi tersedia (v$versi) - tekan OK untuk memasang", fontSize = 14.sp)
+    }
 }
 
 @Composable

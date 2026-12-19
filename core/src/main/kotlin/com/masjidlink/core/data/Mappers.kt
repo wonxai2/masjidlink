@@ -81,6 +81,7 @@ internal fun DocumentSnapshot.keAnnouncement() = Announcement(
     startAt = waktu("startAt") ?: Instant.EPOCH, endAt = waktu("endAt") ?: Instant.EPOCH,
     priority = angka("priority").toInt(), mediaId = get("mediaId") as? String,
     imageUrl = (get("imageUrl") as? String)?.takeIf { it.isNotBlank() },
+    videoUrl = (get("videoUrl") as? String)?.takeIf { it.isNotBlank() },
 )
 
 internal fun Announcement.keMap(): Map<String, Any> = buildMap {
@@ -88,6 +89,7 @@ internal fun Announcement.keMap(): Map<String, Any> = buildMap {
     put("startAt", startAt.keTimestamp()); put("endAt", endAt.keTimestamp())
     mediaId?.let { put("mediaId", it) }
     imageUrl?.let { put("imageUrl", it) }
+    videoUrl?.let { put("videoUrl", it) }
 }
 
 internal fun DocumentSnapshot.keMedia() = MediaItem(
@@ -132,6 +134,15 @@ internal fun DocumentSnapshot.keUndangan() = Undangan(
 internal fun DocumentSnapshot.keUpdateTv(): UpdateTv {
     if (!exists()) return UpdateTv()
     return UpdateTv(
+        linkDrive = teks("linkDrive"), versionCode = angka("versionCode"),
+        versionName = teks("versionName"), sha256 = teks("sha256"),
+        catatan = teks("catatan"), updatedBy = teks("updatedBy"), updatedAt = waktu("updatedAt"),
+    )
+}
+
+internal fun DocumentSnapshot.keUpdateAdmin(): UpdateAdmin {
+    if (!exists()) return UpdateAdmin()
+    return UpdateAdmin(
         linkDrive = teks("linkDrive"), versionCode = angka("versionCode"),
         versionName = teks("versionName"), sha256 = teks("sha256"),
         catatan = teks("catatan"), updatedBy = teks("updatedBy"), updatedAt = waktu("updatedAt"),
